@@ -1,5 +1,6 @@
-const isSame = ( a, b ) =>
-	a === b || JSON.stringify( a ) === JSON.stringify( b );
+import isSame from '../utils/isSame';
+import { changedMetaEntries } from './fieldIds';
+
 const rawValue = ( value ) => value?.raw ?? value;
 
 /**
@@ -17,15 +18,19 @@ export default function rebaseEdits( edits, base, latest ) {
 	for ( const [ key, value ] of Object.entries( edits ?? {} ) ) {
 		let next = value;
 		if ( key === 'meta' ) {
-			const changed = Object.entries( value ?? {} ).filter(
-				( [ metaKey, metaValue ] ) =>
+			const changed = changedMetaEntries(
+				value,
+				( metaKey, metaValue ) =>
 					! isSame( metaValue, base?.meta?.[ metaKey ] )
 			);
 			next = { ...latest.meta, ...Object.fromEntries( changed ) };
 		}
 		if (
 			typeof next === 'function' ||
-			! isSame( next, rawValue( latest[ key ] ) )
+			! (
+				isSame( next, rawValue( latest[ key ] ) ) ||
+				isSame( value, rawValue( base?.[ key ] ) )
+			)
 		) {
 			rebased[ key ] = next;
 		}

@@ -42,6 +42,7 @@ import {
 import AddFirstTraitAction from './AddFirstTraitAction';
 import { CollectionColorControl } from './CollectionColor';
 import DocumentIdentityControls from './DocumentIdentityControls';
+import OpenEditor from '../folder/openEditors';
 import { CanvasReadyProvider } from './CanvasReadyContext';
 import { useDocumentPropertiesContext } from './DocumentPropertiesContext';
 import {
@@ -2435,6 +2436,7 @@ export default function EditorBody( {
 							postId={ postId }
 							postType={ postType }
 						/>
+						<OpenEditor postId={ postId } />
 						<HideHeaderBlockKebab
 							postId={ postId }
 							postType={ postType }

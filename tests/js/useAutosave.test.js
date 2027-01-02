@@ -62,6 +62,7 @@ const editorSelectors = {
 	isPostLocked: () => storeState.isPostLocked,
 	getEditedPostContent,
 	getCurrentPostId: () => storeState.currentPostId,
+	getCurrentPostType: () => 'crtxt_document',
 	getEditedPostAttribute: ( name ) => {
 		if ( name === 'status' ) {
 			return storeState.postStatus;
@@ -83,6 +84,7 @@ const editorSelectors = {
 };
 const coreDataSelectors = {
 	getReferenceByDistinctEdits: () => editsReference,
+	getLastEntitySaveError: () => storeState.saveError,
 };
 
 function selectStore( storeName ) {
@@ -1336,6 +1338,31 @@ describe( 'useAutosave: status', () => {
 		} );
 
 		expect( result.current.status ).toBe( 'saved' );
+	} );
+
+	it( "leaves a save refused because the document changed to the lock's notice", () => {
+		const savePost = jest.fn();
+		const createErrorNotice = jest.fn();
+		useDispatch.mockReturnValue( {
+			savePost,
+			editPost: jest.fn(),
+			createErrorNotice,
+			createSuccessNotice: jest.fn(),
+		} );
+		setStoreState( { isDirty: true } );
+		const { result, rerender } = renderHook( () => useAutosave() );
+		simulateFailedEditorSave( rerender, {
+			isDirty: true,
+			saveError: { code: 'cortext_document_changed' },
+		} );
+		savePost.mockClear();
+		act( () => {
+			jest.runOnlyPendingTimers();
+		} );
+
+		expect( result.current.status ).toBe( 'idle' );
+		expect( createErrorNotice ).not.toHaveBeenCalled();
+		expect( savePost ).not.toHaveBeenCalled();
 	} );
 
 	it( 'shows a dismissible snackbar when a save fails', () => {

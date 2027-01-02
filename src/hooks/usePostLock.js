@@ -6,6 +6,12 @@ import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import { addAction } from '@wordpress/hooks';
 import { __ } from '@wordpress/i18n';
 
+import { DOCUMENT_CHANGED_EVENT } from '../folder/fileRevision';
+import {
+	getEditedFrom,
+	isUnansweredSave,
+	noteUpToDate,
+} from '../folder/openEditors';
 import rebaseEdits from './rebaseEdits';
 
 const POST_LOCK_HEARTBEAT_NUDGE_MS = 5000;
@@ -297,18 +303,27 @@ export default function usePostLock( {
 				undefined,
 				true
 			);
+			noteUpToDate( registry, post.id );
 			setNewerPost( null );
 		},
-		[ clearEntityRecordEdits, receiveEntityRecords ]
+		[ clearEntityRecordEdits, receiveEntityRecords, registry ]
 	);
 
 	const readRebasedEdits = useCallback(
 		( post ) => {
 			const core = registry.select( coreDataStore );
 			const args = [ 'postType', post.type, post.id ];
+			const edits = {
+				...core.getEntityRecordNonTransientEdits( ...args ),
+			};
+			if ( typeof edits.content === 'function' ) {
+				edits.content = edits.content(
+					core.getEditedEntityRecord( ...args )
+				);
+			}
 			return rebaseEdits(
-				core.getEntityRecordNonTransientEdits( ...args ),
-				core.getRawEntityRecord( ...args ),
+				edits,
+				getEditedFrom( registry, post.id ),
 				post
 			);
 		},
@@ -316,7 +331,7 @@ export default function usePostLock( {
 	);
 
 	const acquireLock = useCallback(
-		async ( { force = false, replacing = null } = {} ) => {
+		async ( { force = false, replacing = null, isQuiet = false } = {} ) => {
 			if ( ! enabled || ! postId ) {
 				return null;
 			}
@@ -324,14 +339,11 @@ export default function usePostLock( {
 			const requestId = requestIdRef.current + 1;
 			requestIdRef.current = requestId;
 			setError( null );
-			setIsAcquiring( ! force );
+			setIsAcquiring( ! force && ! isQuiet );
 			setIsTakingOver( force );
 
 			const readFingerprint = () =>
-				registry
-					.select( coreDataStore )
-					.getRawEntityRecord( 'postType', postType, postId )
-					?.cortext_fingerprint ?? '';
+				getEditedFrom( registry, postId )?.cortext_fingerprint ?? '';
 
 			try {
 				let response;
@@ -391,7 +403,18 @@ export default function usePostLock( {
 					const hasUnsavedChanges =
 						Object.keys( readRebasedEdits( response.post ) )
 							.length > 0;
-					if ( hasUnsavedChanges ) {
+					if ( isUnansweredSave( registry, response.post ) ) {
+						// Nobody else changed it.
+						receiveEntityRecords(
+							'postType',
+							postType,
+							[ response.post ],
+							undefined,
+							true
+						);
+						noteUpToDate( registry, postId );
+						setNewerPost( null );
+					} else if ( hasUnsavedChanges ) {
 						setNewerPost( response.post );
 					} else {
 						receiveNewerPost( response.post );
@@ -410,7 +433,7 @@ export default function usePostLock( {
 
 				return response;
 			} catch ( err ) {
-				if ( requestId === requestIdRef.current ) {
+				if ( requestId === requestIdRef.current && ! isQuiet ) {
 					setError( errorMessage( err ) );
 					setCheckedPostId( postId );
 				}
@@ -427,6 +450,7 @@ export default function usePostLock( {
 			postId,
 			postType,
 			readRebasedEdits,
+			receiveEntityRecords,
 			receiveNewerPost,
 			registry,
 			rememberOwnedLock,
@@ -465,6 +489,17 @@ export default function usePostLock( {
 				{ undoIgnore: true }
 			);
 		}
+		if ( ! ( 'content' in edits ) ) {
+			// The text wasn't changed here, so it shows the newer one.
+			editEntityRecord(
+				'postType',
+				newerPost.type,
+				newerPost.id,
+				{ blocks: undefined, content: undefined },
+				{ undoIgnore: true }
+			);
+		}
+		noteUpToDate( registry, newerPost.id );
 		setNewerPost( null );
 	}, [
 		acquireLock,
@@ -472,6 +507,7 @@ export default function usePostLock( {
 		newerPost,
 		readRebasedEdits,
 		receiveEntityRecords,
+		registry,
 	] );
 	const discardUnsavedChanges = useCallback(
 		() => receiveNewerPost( newerPost ),
@@ -557,6 +593,59 @@ export default function usePostLock( {
 		!! enabled && !! postId && checkedPostId !== postId;
 
 	const hasConflict = !! newerPost;
+	const isReadOnly =
+		isPendingLockCheck ||
+		isAcquiring ||
+		!! error ||
+		hasConflict ||
+		isLocked;
+
+	// The server refused a save because the document changed first.
+	useEffect( () => {
+		if ( ! enabled || ! postId ) {
+			return undefined;
+		}
+		const onChanged = ( { detail } ) => {
+			if ( detail.id !== Number( postId ) ) {
+				return;
+			}
+			if ( detail.meta ) {
+				// Properties are saved without becoming edits. They're one
+				// now, until the person chooses.
+				editEntityRecord(
+					'postType',
+					postType,
+					postId,
+					{ meta: detail.meta },
+					{ undoIgnore: true }
+				);
+			}
+			acquireLock();
+		};
+		window.addEventListener( DOCUMENT_CHANGED_EVENT, onChanged );
+		return () =>
+			window.removeEventListener( DOCUMENT_CHANGED_EVENT, onChanged );
+	}, [ acquireLock, editEntityRecord, enabled, postId, postType ] );
+
+	// Coming back to this tab shows what changed in another one meanwhile. The
+	// document can be edited while that's checked: a save that's too old is
+	// refused anyway.
+	useEffect( () => {
+		if ( ! enabled || ! postId || isReadOnly || isTakingOver ) {
+			return undefined;
+		}
+		const onVisibilityChange = () => {
+			if ( hasVisibleDocument() ) {
+				acquireLock( { isQuiet: true } );
+			}
+		};
+		document.addEventListener( 'visibilitychange', onVisibilityChange );
+		return () =>
+			document.removeEventListener(
+				'visibilitychange',
+				onVisibilityChange
+			);
+	}, [ acquireLock, enabled, isReadOnly, isTakingOver, postId ] );
 
 	return {
 		discardUnsavedChanges,
@@ -565,12 +654,7 @@ export default function usePostLock( {
 		isAcquiring,
 		isFailed: !! error,
 		isLocked,
-		isReadOnly:
-			isPendingLockCheck ||
-			isAcquiring ||
-			!! error ||
-			hasConflict ||
-			isLocked,
+		isReadOnly,
 		isTakeover,
 		isTakingOver,
 		keepUnsavedChanges,

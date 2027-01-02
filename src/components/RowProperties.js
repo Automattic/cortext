@@ -14,7 +14,8 @@ import { speak } from '@wordpress/a11y';
 import apiFetch from '@wordpress/api-fetch';
 import { Button, CheckboxControl } from '@wordpress/components';
 import { useMergeRefs, useViewportMatch } from '@wordpress/compose';
-import { useSelect } from '@wordpress/data';
+import { store as coreStore } from '@wordpress/core-data';
+import { useRegistry, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import {
 	Fragment,
@@ -54,6 +55,9 @@ import {
 	formatDisplay,
 } from './EditableCell';
 import { TITLE_FIELD_ID } from './dataViewColumns';
+import { DOCUMENT_POST_TYPE } from '../collections';
+import { DOCUMENT_CHANGED_ERROR } from '../folder/fileRevision';
+import { onUpToDate } from '../folder/openEditors';
 import FieldActionsMenu from './fields/FieldActionsMenu';
 import RollupInvalidHint from './fields/RollupInvalidHint';
 import { FieldTypeIcon } from './fields/fieldTypes';
@@ -99,6 +103,13 @@ import {
 	placeMapUrl,
 	placeText,
 } from '../utils/place';
+
+const selectMetaEdits = ( select, rowId ) =>
+	select( coreStore ).getEntityRecordNonTransientEdits(
+		'postType',
+		DOCUMENT_POST_TYPE,
+		rowId
+	)?.meta;
 
 export const HIDDEN_PROPERTIES_DROP_TARGET =
 	'cortext-row-properties-hidden-drop-target';
@@ -1350,6 +1361,10 @@ export default function RowProperties( {
 	const [ localMeta, setLocalMeta ] = useState( {} );
 	const [ localTitle, setLocalTitle ] = useState( undefined );
 	const [ fieldErrors, setFieldErrors ] = useState( {} );
+	// Saves refused because the document changed somewhere else, by field id.
+	// Their values are unsaved edits of the document until the person chooses.
+	const [ refusedSaves, setRefusedSaves ] = useState( {} );
+	const registry = useRegistry();
 	const sourceRowId = providedRowId ?? row?.id;
 	const rowId = sourceRowId;
 	const relationTargetStatuses = useRelationTargetStatuses( rowId );
@@ -1543,6 +1558,21 @@ export default function RowProperties( {
 				}
 				return updated;
 			} catch ( error ) {
+				if (
+					error?.code === DOCUMENT_CHANGED_ERROR &&
+					selectMetaEdits( registry.select, entry.rowId )
+				) {
+					if ( isMountedRef.current ) {
+						setRefusedSaves( ( current ) => ( {
+							...current,
+							[ fieldId ]: entry,
+						} ) );
+					}
+					if ( rethrow ) {
+						throw error;
+					}
+					return null;
+				}
 				const isLatestSave =
 					fieldSaveVersionsRef.current.get( fieldId ) ===
 					entry.version;
@@ -1569,6 +1599,7 @@ export default function RowProperties( {
 			collectionId,
 			persistFieldValue,
 			refreshRows,
+			registry,
 			trackFieldSave,
 		]
 	);
@@ -1807,7 +1838,56 @@ export default function RowProperties( {
 		setLocalMeta( {} );
 		setLocalTitle( undefined );
 		setFieldErrors( {} );
+		setRefusedSaves( {} );
 	}, [ clearCommittedValues, flushAllPendingSaves, sourceRowId ] );
+
+	const refreshOtherViews = useCallback( () => {
+		refreshRows?.();
+		if ( collectionId ) {
+			notifyCollectionRowsChanged( collectionId );
+		}
+	}, [ collectionId, refreshRows ] );
+
+	useEffect(
+		() =>
+			rowId
+				? onUpToDate( rowId, () => {
+						clearCommittedValues();
+						refreshOtherViews();
+				  } )
+				: undefined,
+		[ clearCommittedValues, refreshOtherViews, rowId ]
+	);
+
+	// Once the person has chosen, a refused value was either saved with the
+	// document or discarded, and the document has the right one.
+	const isRefusedPending = useSelect(
+		( select ) => Boolean( selectMetaEdits( select, rowId ) ),
+		[ rowId ]
+	);
+	useEffect( () => {
+		const entries = Object.entries( refusedSaves );
+		if ( isRefusedPending || ! entries.length ) {
+			return;
+		}
+		const record = registry
+			.select( coreStore )
+			.getRawEntityRecord( 'postType', DOCUMENT_POST_TYPE, rowId );
+		entries.forEach( ( [ fieldId, entry ] ) => {
+			applyCommittedFieldValue( fieldId, entry, record );
+			clearLocalFieldValue( fieldId );
+		} );
+		setRefusedSaves( {} );
+		refreshOtherViews();
+	}, [
+		applyCommittedFieldValue,
+		clearLocalFieldValue,
+		isRefusedPending,
+		refreshOtherViews,
+		refusedSaves,
+		registry,
+		rowId,
+	] );
 
 	useEffect( () => {
 		const rowMeta = row?.meta ?? {};

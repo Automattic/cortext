@@ -8,6 +8,7 @@ import { __ } from '@wordpress/i18n';
 import keepEditsDuringSave from './keepEditsDuringSave';
 import { useRecents } from './useRecents';
 import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
+import { DOCUMENT_CHANGED_ERROR } from '../folder/fileRevision';
 
 const DEBOUNCE_MS = 800;
 const MIN_SAVE_INTERVAL_MS = 2000;
@@ -47,6 +48,7 @@ export default function useAutosave( options = {} ) {
 		isSaving,
 		didSucceed,
 		didFail,
+		isRefused,
 		editsReference,
 		isPostLocked,
 		isReadOnlyPost,
@@ -61,6 +63,12 @@ export default function useAutosave( options = {} ) {
 			isSaving: editor.isSavingPost(),
 			didSucceed: editor.didPostSaveRequestSucceed(),
 			didFail: editor.didPostSaveRequestFail(),
+			isRefused:
+				select( coreDataStore ).getLastEntitySaveError(
+					'postType',
+					editor.getCurrentPostType(),
+					editor.getCurrentPostId()
+				)?.code === DOCUMENT_CHANGED_ERROR,
 			isPostLocked: editor.isPostLocked?.() ?? false,
 			isReadOnlyPost: selectCurrentPostReadOnlyState( select ) !== null,
 			editsReference:
@@ -399,6 +407,12 @@ export default function useAutosave( options = {} ) {
 			// status, retry pause, and notice managed by this hook.
 			savingTargetRef.current = null;
 			failedEditsReferenceRef.current = editsReference;
+			if ( isRefused ) {
+				// The document changed somewhere else, which the lock's
+				// notice asks about. Nothing failed.
+				setStatus( 'idle' );
+				return;
+			}
 			setStatus( 'error' );
 			// Successful autosaves stay quiet, so failures need a clear notice.
 			// Show it once when saving first fails; background retries would
@@ -439,6 +453,7 @@ export default function useAutosave( options = {} ) {
 		isSaving,
 		didSucceed,
 		didFail,
+		isRefused,
 		editsReference,
 		createErrorNotice,
 		createSuccessNotice,

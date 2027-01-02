@@ -48,6 +48,7 @@ use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\PublishedOnPages;
+use Cortext\PostType\SeenVersion;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentFingerprint;
 use Cortext\PostType\DocumentLastEditor;
@@ -112,6 +113,7 @@ final class Plugin {
 		( new DocumentIdentity() )->register();
 		( new DocumentLastEditor() )->register();
 		( new DocumentFingerprint() )->register();
+		( new SeenVersion() )->register();
 		( new TraitTaxonomy() )->register();
 		( new UniqueIdField() )->register();
 		( new MentionTaxonomy() )->register();
