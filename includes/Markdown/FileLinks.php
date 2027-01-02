@@ -65,7 +65,7 @@ final class FileLinks implements InlineParserInterface {
 	public function parse( InlineParserContext $context ): bool {
 		$typed    = $context->getFullMatch();
 		$is_shown = str_starts_with( $typed, '!' );
-		$parts    = explode( '|', trim( $typed, '![]' ), 2 );
+		$parts    = explode( '|', substr( $typed, $is_shown ? 3 : 2, -2 ), 2 );
 		// Tables hold the line as `\|`.
 		$name  = trim( explode( '#', rtrim( $parts[0], '\\' ), 2 )[0] );
 		$label = trim( $parts[1] ?? '' );

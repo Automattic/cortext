@@ -58,6 +58,9 @@ final class Test_Markdown_File_Reading extends BaseTestCase {
 			'wiki link to a part' => array( 'See [[Plan#Costs]].', "See $mention." ),
 			'wiki link with text' => array( 'See [[Plan|the *plan*]].', 'See <a href="URL">the *plan*</a>.' ),
 			'shown document'      => array( '![[Plan]]', $mention ),
+			'name that ends in !' => array( 'See [[Done!]].', "See $mention." ),
+			'text that ends in !' => array( '[[Plan|Wow!]]', '<a href="URL">Wow!</a>' ),
+			'shown, ends in !'    => array( '![[Done!]]', $mention ),
 			'path'                => array( '[the plan](Plan.md)', '<a href="URL">the plan</a>' ),
 			'path with spaces'    => array( '[the plan](<My Plan.md#costs>)', '<a href="URL">the plan</a>' ),
 			'encoded path'        => array( '[the plan](My%20Plan.md)', '<a href="URL">the plan</a>' ),
@@ -192,6 +195,7 @@ final class Test_Markdown_File_Reading extends BaseTestCase {
 		$files = array(
 			'Plan'       => $this->plan,
 			'Plan.md'    => $this->plan,
+			'Done!'      => $this->plan,
 			'My Plan.md' => $this->plan,
 			'photo.png'  => $this->photo,
 			'paper.pdf'  => $this->paper,
