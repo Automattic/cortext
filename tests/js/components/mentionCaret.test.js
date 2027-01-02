@@ -3,7 +3,10 @@
  * puts it after Backspace removes the space after a trailing mention.
  */
 
-import { moveCaretOutOfNonEditable } from '../../../src/components/mention/caret';
+import {
+	moveCaretOutOfNonEditable,
+	retainCaretOutsideNonEditable,
+} from '../../../src/components/mention/caret';
 
 function paragraph( html ) {
 	document.body.innerHTML = `<p contenteditable="true">${ html }</p>`;
@@ -58,5 +61,23 @@ describe( 'moveCaretOutOfNonEditable', () => {
 
 		expect( moveCaretOutOfNonEditable( document ) ).toBe( false );
 		expect( document.getSelection().anchorOffset ).toBe( 3 );
+	} );
+} );
+
+describe( 'retainCaretOutsideNonEditable', () => {
+	it( 'moves the caret before a key pressed ahead of selectionchange', () => {
+		const p = paragraph( `Docs: ${ WRAPPER }\ufeff` );
+		const wrapper = p.querySelector( '[data-rich-text-bogus]' );
+		const release = retainCaretOutsideNonEditable( document );
+		document.getSelection().collapse( wrapper, 0 );
+
+		p.dispatchEvent(
+			new window.KeyboardEvent( 'keydown', { bubbles: true } )
+		);
+
+		expect( document.getSelection().anchorNode ).toBe(
+			wrapper.nextSibling
+		);
+		release();
 	} );
 } );
