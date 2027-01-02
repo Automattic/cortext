@@ -1189,6 +1189,29 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 		$this->assertSame( 0, $this->document( 'link' ) );
 	}
 
+	public function test_a_file_in_another_encoding_says_so(): void {
+		$files = array(
+			'Good.md'    => 'Hello',
+			'Latin.md'   => "---\ntags: [x]\n---\nUn caf\xE9",
+			'Little.md'  => "\xFF\xFEH\0i\0",
+			'Big.md'     => "\xFE\xFF\0H\0i",
+			'Picture.md' => $this->pixel(),
+			'Cut.md'     => "caf\xC3\x01",
+		);
+		$ready = $this->upload( $files );
+
+		$expected = array(
+			'Big.md'     => 'encoding',
+			'Cut.md'     => 'not_text',
+			'Latin.md'   => 'encoding',
+			'Little.md'  => 'encoding',
+			'Picture.md' => 'not_text',
+		);
+		$this->assertEquals( $expected, array_column( $ready['summary']['unreadable'], 'why', 'path' ) );
+		$this->run_import( $ready['id'] );
+		$this->assertEquals( $expected, $this->causes( Report::UNREADABLE ) );
+	}
+
 	public function test_a_damaged_file_does_not_stop_the_rest(): void {
 		$path  = $this->archive(
 			array(

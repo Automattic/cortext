@@ -46,6 +46,7 @@ final class MarkdownUpload extends Upload {
 	/** Why a file can't be read. */
 	public const NOT_TEXT     = 'not_text';
 	public const TOO_LARGE    = 'too_large';
+	public const ENCODING     = 'encoding';
 	public const NOT_FINISHED = 'not_finished';
 
 	/** Why a file wasn't unpacked: its path leads out of the upload. */
@@ -384,7 +385,9 @@ final class MarkdownUpload extends Upload {
 				return $this->unpack_failed();
 			}
 			$text = '' === $why ? (string) file_get_contents( $path ) : ''; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
-			$why  = '' === $why && ! FileReading::is_text( $text ) ? self::NOT_TEXT : $why;
+			if ( '' === $why && ! FileReading::is_text( $text ) ) {
+				$why = self::is_in_another_encoding( $text ) ? self::ENCODING : self::NOT_TEXT;
+			}
 			$look = array(
 				'node'   => $i,
 				'why'    => $why,
@@ -415,6 +418,17 @@ final class MarkdownUpload extends Upload {
 		$this->state['status'] = 'ready';
 		$this->save();
 		return true;
+	}
+
+	/**
+	 * Whether contents that aren't UTF-8 look like text all the same: they
+	 * start as UTF-16 does, or have no control characters.
+	 *
+	 * @param string $contents What the file holds.
+	 */
+	private static function is_in_another_encoding( string $contents ): bool {
+		return in_array( substr( $contents, 0, 2 ), array( "\xFF\xFE", "\xFE\xFF" ), true )
+			|| 0 === preg_match( '/[\x00-\x08\x0E-\x1F\x7F]/', $contents );
 	}
 
 	/**
