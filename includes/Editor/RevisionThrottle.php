@@ -344,7 +344,9 @@ final class RevisionThrottle {
 	}
 
 	/**
-	 * Caps the number of revisions retained per Cortext document.
+	 * Caps the number of revisions retained per Cortext document. None while
+	 * they're suppressed: WordPress saves the first one of a document without
+	 * asking whether it changed.
 	 *
 	 * @param int     $num  Default number of revisions to keep.
 	 * @param WP_Post $post The post being saved.
@@ -352,6 +354,9 @@ final class RevisionThrottle {
 	public function cap_revisions( int $num, WP_Post $post ): int {
 		if ( ! post_type_supports( $post->post_type, 'cortext-document' ) ) {
 			return $num;
+		}
+		if ( self::$suppress_depth > 0 && ! self::is_bypassed() ) {
+			return 0;
 		}
 		return self::REVISIONS_TO_KEEP;
 	}

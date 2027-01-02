@@ -20,8 +20,11 @@ use Cortext\Markdown\Properties;
 
 final class EntryTypes {
 
-	/** Entries read as something of the document itself, spelled just so. */
-	public const UNDERSTOOD = array( 'title', 'created', 'icon', 'cover' );
+	/**
+	 * Entries read as something of the document itself, spelled just so.
+	 * Its dates have more names; see `Dates`.
+	 */
+	public const UNDERSTOOD = array( 'title', 'icon', 'cover' );
 
 	/** Entries that say something to Obsidian or its plugins, not about the document. */
 	private const NOT_PROPERTIES = array( 'cssclasses', 'cssclass', 'kanban-plugin' );
@@ -120,7 +123,8 @@ final class EntryTypes {
 	 * @return array<string,mixed>
 	 */
 	public static function properties_in( array $data ): array {
-		$taken = array( ...( isset( $data['cortext_id'] ) ? FileReading::RESERVED : self::UNDERSTOOD ), Properties::TRAITS );
+		// A date the document couldn't take is the only `created` left here.
+		$taken = array( ...( isset( $data['cortext_id'] ) ? array_diff( FileReading::RESERVED, array( 'created' ) ) : self::UNDERSTOOD ), Properties::TRAITS );
 		$found = array();
 		foreach ( $data as $name => $value ) {
 			// As the property will be called, to find it by its name.

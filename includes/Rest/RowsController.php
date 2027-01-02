@@ -2310,9 +2310,10 @@ final class RowsController {
 		$include_modified_by = ! $shown_only && ( $include( 'modified_by' ) || $include( 'modified_by_id' ) );
 		$include_cover       = $include( 'cover' );
 		$include_hydrated    = $include( 'cortext_hydrated_meta' );
+		$include_imported_at = $include( 'imported_at' );
 
 		if ( ! $include_created_at && ! $include_modified_at && ! $include_created_by
-			&& ! $include_modified_by && ! $include_cover && ! $include_hydrated ) {
+			&& ! $include_modified_by && ! $include_cover && ! $include_hydrated && ! $include_imported_at ) {
 			return $response;
 		}
 
@@ -2343,6 +2344,12 @@ final class RowsController {
 		}
 		if ( $include_modified_at ) {
 			$data['modified_at'] = $this->format_gmt_date( $post->post_modified_gmt );
+		}
+		if ( $include_imported_at && 'edit' === $context ) {
+			$imported_at = $this->format_gmt_date( (string) get_post_meta( $post->ID, Document::IMPORTED_META, true ) );
+			if ( '' !== $imported_at ) {
+				$data['imported_at'] = $imported_at;
+			}
 		}
 		if ( $include_created_by ) {
 			$data['created_by_id'] = (int) $post->post_author;

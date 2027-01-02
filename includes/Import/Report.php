@@ -21,7 +21,7 @@
  *
  * The reason says why something was lost (`unsupported_block`,
  * `unreadable`, `link_not_imported`, `unsupported_property`,
- * `property_not_imported`, `values_only`, `save_failed`,
+ * `property_not_imported`, `date_not_used`, `values_only`, `save_failed`,
  * `file_not_copied`, `relation_link_not_imported`, `formatting_not_imported`,
  * `people_limit`, `mention_as_text`, `views_not_in_export`, `status_groups_not_in_export`,
  * `rows_not_in_export`) and the kind says what it was, in the source's own
@@ -71,6 +71,7 @@ final class Report {
 	public const SAVE_FAILED           = 'save_failed';
 	public const FILE_NOT_COPIED       = 'file_not_copied';
 	public const PROPERTY_NOT_IMPORTED = 'property_not_imported';
+	public const DATE_NOT_USED         = 'date_not_used';
 	public const VALUES_ONLY           = 'values_only';
 
 	public const RELATION_LINK_NOT_IMPORTED = 'relation_link_not_imported';

@@ -239,7 +239,7 @@ final class Plan {
 	 *
 	 * @param string $path Path.
 	 */
-	private static function plain( string $path ): string {
+	public static function plain( string $path ): string {
 		if ( preg_match( '/^[\x20-\x7E]*$/', $path ) ) {
 			return strtolower( $path );
 		}

@@ -35,6 +35,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Abilities\Abilities;
 use Cortext\Documents;
+use Cortext\Editor\RevisionThrottle;
 use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
 use Cortext\Markdown\Blocks;
@@ -46,6 +47,7 @@ use Cortext\Markdown\Names;
 use Cortext\Markdown\Properties;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Templates;
 use WP_Error;
 
@@ -130,6 +132,14 @@ final class Importer {
 	private bool $may_be_there = true;
 
 	/**
+	 * When each document being filled was last edited, in UTC, by document
+	 * ID.
+	 *
+	 * @var array<int,string>
+	 */
+	private array $edited = array();
+
+	/**
 	 * Picks up an import where it was, or starts it.
 	 *
 	 * @param MarkdownUpload $upload          Files, already unpacked and read.
@@ -172,6 +182,41 @@ final class Importer {
 	 * @return array<string,mixed> Progress.
 	 */
 	public function run( float $deadline ): array {
+		$keep_edited = fn( array $data, array $post ): array => $this->with_edited_date( $data, $post );
+		// After everything else that has a say in it.
+		add_filter( 'wp_insert_post_data', $keep_edited, 100, 2 );
+		try {
+			// What's in the files is where a document's history starts.
+			return RevisionThrottle::with_suppression( fn(): array => $this->go_on( $deadline ) );
+		} finally {
+			remove_filter( 'wp_insert_post_data', $keep_edited, 100 );
+		}
+	}
+
+	/**
+	 * When a document was last edited, which isn't when the import saves
+	 * it: what its file says, or else what it was.
+	 *
+	 * @param array $data Post about to be saved.
+	 * @param array $post Post as it was asked for.
+	 */
+	private function with_edited_date( array $data, array $post ): array {
+		$id  = (int) ( $post['ID'] ?? 0 );
+		$was = $id > 0 && Document::POST_TYPE === $data['post_type'] ? get_post( $id ) : null;
+		if ( null !== $was ) {
+			$data['post_modified_gmt'] = $this->edited[ $id ] ?? $was->post_modified_gmt;
+			$data['post_modified']     = get_date_from_gmt( $data['post_modified_gmt'] );
+		}
+		return $data;
+	}
+
+	/**
+	 * Does what `run()` says.
+	 *
+	 * @param float $deadline When to stop.
+	 * @return array<string,mixed> Progress.
+	 */
+	private function go_on( float $deadline ): array {
 		do {
 			$phase = (string) $this->progress['phase'];
 			$step  = match ( $phase ) {
@@ -438,7 +483,10 @@ final class Importer {
 	 * @return int|WP_Error
 	 */
 	private function make( string $source, string $title, int $holder, int $root, bool $has_text = true ) {
-		$meta = array( self::META_SOURCE => $source );
+		$meta = array(
+			self::META_SOURCE       => $source,
+			Document::IMPORTED_META => current_time( 'mysql', true ),
+		);
 		if ( $has_text ) {
 			$meta[ self::META_PENDING ] = $this->upload->id();
 		}
@@ -519,6 +567,10 @@ final class Importer {
 			$source = sha1( "properties\n" . $root );
 			foreach ( 0 === $root ? array() : self::documents_from( array( $source ) ) as $found ) {
 				$this->progress['collection'] = $found['id'];
+				if ( $found['root'] < 0 ) {
+					// The request that made it died before saying when.
+					update_post_meta( $found['id'], Document::IMPORTED_META, current_time( 'mysql', true ) );
+				}
 			}
 			if ( 0 === $this->progress['collection'] ) {
 				$id = $this->begin( 'properties' ) ? $this->make( $source, $this->upload->collection_title(), $root, $root, false ) : new WP_Error( Report::CAUSE_SAVE_ERROR );
@@ -530,12 +582,16 @@ final class Importer {
 			}
 		}
 
-		$property = $properties[ $this->progress['at'] ] ?? null;
+		$collection = (int) $this->progress['collection'];
+		$property   = $properties[ $this->progress['at'] ] ?? null;
 		if ( null === $property ) {
+			// A request that ended right after adding a property didn't get to its table.
+			if ( array() !== Document::collection_field_ids( $collection ) ) {
+				( new TraitTaxonomy() )->ensure_mirror_term( $collection );
+			}
 			return true;
 		}
-		$collection = (int) $this->progress['collection'];
-		$names      = array_map( array( Names::class, 'title' ), Document::collection_field_ids( $collection ) );
+		$names = array_map( array( Names::class, 'title' ), Document::collection_field_ids( $collection ) );
 		if ( in_array( $property['name'], $names, true ) || ! $this->begin( 'property:' . $property['name'] ) ) {
 			return false;
 		}
@@ -725,13 +781,9 @@ final class Importer {
 				$dropped[] = 'cover';
 			}
 		}
-		if ( isset( $data['created'] ) && '' !== $data['created'] ) {
-			$created = FileReading::created( $data['created'] );
-			if ( null === $created ) {
-				$dropped[] = 'created';
-			} else {
-				$values['date_gmt'] = $created;
-			}
+		$found = $this->upload->entries( $data );
+		if ( null !== $found['created'] ) {
+			$values['date_gmt'] = str_replace( ' ', 'T', $found['created'] );
 		}
 
 		// A request that died while saving it leaves what it was before in a
@@ -757,9 +809,13 @@ final class Importer {
 			}
 			$mark = fn( $post ) => $this->marked( $post, array( self::META_PENDING => $this->upload->id() . ':text' ) );
 			add_filter( 'rest_pre_insert_' . Document::POST_TYPE, $mark );
+			if ( null !== $found['edited'] ) {
+				$this->edited[ $id ] = $found['edited'];
+			}
 			try {
 				$saved = FileReading::save( $id, $values );
 			} finally {
+				unset( $this->edited[ $id ] );
 				remove_filter( 'rest_pre_insert_' . Document::POST_TYPE, $mark );
 			}
 			if ( is_wp_error( $saved ) ) {
@@ -770,7 +826,7 @@ final class Importer {
 
 		$dropped = array_merge( $dropped, $this->fill_traits( $id, $data ) );
 		if ( $this->progress['with_properties'] ) {
-			$dropped = array_merge( $dropped, $this->fill_properties( $id, $data ) );
+			$dropped = array_merge( $dropped, $this->fill_properties( $id, $found['own'] ) );
 			delete_post_meta( $id, self::META_LEFT_OUT );
 		} elseif ( $this->looks[ $index ]['own'] ) {
 			update_post_meta( $id, self::META_LEFT_OUT, '1' );
@@ -781,6 +837,8 @@ final class Importer {
 				$this->report->add( Report::SAVE_FAILED, 'collection', $id, 1, '', Report::CAUSE_SAVE_ERROR, $made->get_error_message() );
 			}
 		}
+		// History starts with the document as it came, properties included.
+		RevisionThrottle::settle( $id );
 		delete_post_meta( $id, self::META_PENDING );
 		$this->note_made( $index, $id, self::IS_WHOLE );
 
@@ -793,6 +851,9 @@ final class Importer {
 		foreach ( array_unique( $dropped ) as $name ) {
 			$this->report->add( Report::PROPERTY_NOT_IMPORTED, 'property', $id, 1, $name );
 		}
+		foreach ( $found['unused'] as $name ) {
+			$this->report->add( Report::DATE_NOT_USED, 'property', $id, 1, $name );
+		}
 	}
 
 	/**
@@ -804,8 +865,9 @@ final class Importer {
 	 * @param array<string,mixed> $data  Front matter entries.
 	 */
 	private function add_left_out( int $index, int $id, array $data ): void {
+		$own = $this->upload->entries( $data )['own'];
 		if ( ! $this->begin( 'write:' . $index ) ) {
-			foreach ( array_keys( EntryTypes::properties_in( MarkdownUpload::own_entries( $data ) ) ) as $name ) {
+			foreach ( array_keys( EntryTypes::properties_in( $own ) ) as $name ) {
 				$this->report->add( Report::PROPERTY_NOT_IMPORTED, 'property', $id, 1, (string) $name );
 			}
 			return;
@@ -813,7 +875,7 @@ final class Importer {
 		// What a request that died left there is this import's, not someone's.
 		$is_started = $this->upload->id() === get_post_meta( $id, self::META_LEFT_OUT, true );
 		update_post_meta( $id, self::META_LEFT_OUT, $this->upload->id() );
-		$dropped = FileReading::with_clean_html( fn(): array => $this->fill_properties( $id, $data, ! $is_started ) );
+		$dropped = FileReading::with_clean_html( fn(): array => $this->fill_properties( $id, $own, ! $is_started ) );
 		if ( in_array( (int) $this->progress['collection'], ( new Documents() )->membership_ids( $id ), true ) ) {
 			delete_post_meta( $id, self::META_LEFT_OUT );
 			$this->note_made( $index, $id, self::IS_WHOLE );
@@ -844,12 +906,12 @@ final class Importer {
 	 * them.
 	 *
 	 * @param int                 $id         Document ID.
-	 * @param array<string,mixed> $data       Front matter entries.
+	 * @param array<string,mixed> $own        Front matter entries that make properties.
 	 * @param bool                $only_empty Whether to leave alone the properties that have a value.
 	 * @return string[] Entries that couldn't be.
 	 */
-	private function fill_properties( int $id, array $data, bool $only_empty = false ): array {
-		$own        = EntryTypes::properties_in( MarkdownUpload::own_entries( $data ) );
+	private function fill_properties( int $id, array $own, bool $only_empty = false ): array {
+		$own        = EntryTypes::properties_in( $own );
 		$collection = (int) $this->progress['collection'];
 		if ( array() === $own || ! Document::is_collection( $collection ) ) {
 			return array_map( 'strval', array_keys( $own ) );
@@ -921,6 +983,7 @@ final class Importer {
 		delete_post_meta( $id, self::META_ROOT );
 		delete_post_meta( $id, self::META_PENDING );
 		delete_post_meta( $id, self::META_LEFT_OUT );
+		delete_post_meta( $id, Document::IMPORTED_META );
 	}
 
 	/**
@@ -986,12 +1049,28 @@ final class Importer {
 	}
 
 	/**
-	 * Whether a list named any document.
+	 * Whether any document goes in a list.
 	 *
 	 * @param int $index Node.
 	 */
 	private function has_members( int $index ): bool {
-		return in_array( $index, array_column( $this->upload->notes( self::MEMBERS ), 0 ), true );
+		return in_array( $index, array_column( $this->members(), 0 ), true );
+	}
+
+	/**
+	 * Which documents go in which lists: the ones each list names so far,
+	 * and the ones that name the list themselves.
+	 *
+	 * @return array<int,array{int,int}> A list and a document, as nodes.
+	 */
+	private function members(): array {
+		$pairs = $this->upload->notes( self::MEMBERS );
+		foreach ( $this->looks as $index => $look ) {
+			foreach ( ( $this->made[ $index ][0] ?? 0 ) > 0 ? $look['lists'] : array() as $list ) {
+				$pairs[] = array( $list, $index );
+			}
+		}
+		return array_values( array_unique( $pairs, SORT_REGULAR ) );
 	}
 
 	/**
@@ -1003,7 +1082,7 @@ final class Importer {
 		static $pairs = array();
 		$key          = $this->upload->id();
 		if ( ! isset( $pairs[ $key ] ) ) {
-			$pairs = array( $key => array_values( array_unique( $this->upload->notes( self::MEMBERS ), SORT_REGULAR ) ) );
+			$pairs = array( $key => $this->members() );
 		}
 		$pair = $pairs[ $key ][ $this->progress['at'] ] ?? null;
 		if ( null === $pair ) {
@@ -1011,7 +1090,14 @@ final class Importer {
 		}
 		$collection = $this->made[ $pair[0] ][0];
 		$id         = $this->made[ $pair[1] ][0];
-		if ( ! Document::is_collection( $collection ) || ! self::is_live( $id ) || in_array( $collection, ( new Documents() )->membership_ids( $id ), true ) ) {
+		if ( ! self::is_live( $id ) ) {
+			return false;
+		}
+		if ( ! Document::is_collection( $collection ) ) {
+			$this->report->add( Report::PROPERTY_NOT_IMPORTED, 'property', $id, 1, $this->plan->nodes[ $pair[0] ]['title'], Report::CAUSE_SAVE_ERROR );
+			return false;
+		}
+		if ( in_array( $collection, ( new Documents() )->membership_ids( $id ), true ) ) {
 			return false;
 		}
 		$added = $this->begin( 'member:' . $this->progress['at'] ) ? FileReading::save( $id, array(), array( $collection ) ) : new WP_Error( Report::CAUSE_SAVE_ERROR );

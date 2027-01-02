@@ -50,12 +50,22 @@ final class MarkdownUpload extends Upload {
 	/** Why a file wasn't unpacked: its path leads out of the upload. */
 	public const IS_OUTSIDE = 'outside';
 
+	/** Entry where Mem lists the collections a document is in. */
+	private const COLLECTIONS = 'collections';
+
 	/** Files that hold what was read and how far the import got. */
 	private const LOOSE   = 'loose.json';
 	private const SKIPPED = 'skipped.txt';
 	private const PLAN    = 'plan.json';
 	private const LOOKED  = 'looked.txt';
 	private const TYPES   = 'types.json';
+
+	/**
+	 * The collections of the upload, by name, once something asks.
+	 *
+	 * @var array<string,int>|null
+	 */
+	private ?array $lists = null;
 
 	/**
 	 * The biggest upload the site takes, in bytes.
@@ -370,14 +380,18 @@ final class MarkdownUpload extends Upload {
 				'hash'   => '' === $path ? '' : (string) sha1_file( $path ),
 				'title'  => '',
 				'remote' => 0,
+				'dated'  => false,
+				'lists'  => array(),
 				'own'    => false,
 			);
 			if ( '' === $why ) {
 				$data           = FrontMatter::split( $text )[0];
+				$found          = $this->entries( $data );
 				$look['title']  = self::said_title( $data );
+				$look['dated']  = isset( $found['created'] ) || isset( $found['edited'] );
+				$look['lists']  = $found['lists'];
+				$look['own']    = $types->add( $found['own'] );
 				$look['remote'] = (int) preg_match_all( '#!\[[^\]]*\]\(\s*<?https?://|<img\s[^>]*?src\s*=\s*["\']?https?://#i', $text );
-				$own            = self::own_entries( $data );
-				$look['own']    = $types->add( $own );
 			}
 			if ( ! $this->note( self::LOOKED, $look ) ) {
 				return $this->unpack_failed();
@@ -420,26 +434,74 @@ final class MarkdownUpload extends Upload {
 	}
 
 	/**
-	 * Front matter entries that no collection the file names has a property
-	 * for.
+	 * What a file's front matter is for: the document's dates, the
+	 * collections of the upload it goes in, and the rest, which makes
+	 * properties. Entries that a collection of this site named in the file
+	 * has a property for aren't in the rest.
 	 *
 	 * @param array<string,mixed> $data Front matter entries.
-	 * @return array<string,mixed>
+	 * @return array{created:?string,edited:?string,unused:string[],lists:int[],own:array<string,mixed>} `lists` has
+	 *                                                                                                   nodes; for the
+	 *                                                                                                   rest, see
+	 *                                                                                                   `Dates::take()`.
 	 */
-	public static function own_entries( array $data ): array {
+	public function entries( array $data ): array {
+		$found = Dates::take( $data );
+		$own   = $found['rest'];
+		$lists = array();
+		$left  = array();
+		foreach ( (array) ( $own[ self::COLLECTIONS ] ?? array() ) as $name ) {
+			$list = is_scalar( $name ) ? $this->list_called( (string) $name ) : null;
+			if ( null === $list ) {
+				$left[] = $name;
+			} else {
+				$lists[] = $list;
+			}
+		}
+		if ( array() !== $lists ) {
+			$own[ self::COLLECTIONS ] = $left;
+		}
+
 		$names = array_filter( (array) ( $data[ Properties::TRAITS ] ?? array() ), 'is_string' );
 		foreach ( array_filter( Names::collections( $names, array() ) ) as $collection ) {
 			foreach ( Document::collection_field_ids( $collection ) as $field ) {
-				unset( $data[ Names::title( $field ) ] );
+				unset( $own[ Names::title( $field ) ] );
 			}
 		}
-		return $data;
+		unset( $found['rest'] );
+		return $found + array(
+			'lists' => array_values( array_unique( $lists ) ),
+			'own'   => $own,
+		);
+	}
+
+	/**
+	 * The collection of the upload with a name, by its file's or by the
+	 * title inside. They come before the documents, so they've been read by
+	 * the time one names them.
+	 *
+	 * @param string $name Name.
+	 * @return int|null Node.
+	 */
+	private function list_called( string $name ): ?int {
+		if ( null === $this->lists ) {
+			$this->lists = array();
+			$looks       = $this->looks();
+			foreach ( $this->plan()->nodes as $index => $node ) {
+				if ( $node['collection'] && '' === ( $looks[ $index ]['why'] ?? '' ) ) {
+					$this->lists += array( Plan::plain( $node['title'] ) => $index );
+					$this->lists += array( Plan::plain( $looks[ $index ]['title'] ?? '' ) => $index );
+				}
+			}
+			unset( $this->lists[''] );
+		}
+		return $this->lists[ Plan::plain( trim( $name ) ) ] ?? null;
 	}
 
 	/**
 	 * What reading said about each file, by its place in the plan.
 	 *
-	 * @return array<int,array{node:int,why:string,hash:string,title:string,remote:int,own:bool}>
+	 * @return array<int,array{node:int,why:string,hash:string,title:string,remote:int,dated:bool,lists:int[],own:bool}>
 	 */
 	public function looks(): array {
 		return array_column( $this->notes( self::LOOKED ), null, 'node' );
@@ -456,18 +518,23 @@ final class MarkdownUpload extends Upload {
 	}
 
 	/**
-	 * Name for the collection of the files' front matter. A file that comes
-	 * alone has no name to lend it: its document has that one.
+	 * Name for the collection of the files' front matter: one that isn't
+	 * taken for the page that holds everything. A file that comes alone has
+	 * no name to lend it.
 	 */
 	public function collection_title(): string {
 		$title = $this->plan()->title;
-		return '' === $title ? __( 'Markdown files', 'cortext' ) : $title;
+		return sprintf(
+			/* translators: %s: name of the files that were imported, like "Mem export" */
+			__( '%s properties', 'cortext' ),
+			'' === $title ? __( 'Markdown files', 'cortext' ) : $title
+		);
 	}
 
 	/**
 	 * What's coming, for the screen to show before anything is made.
 	 *
-	 * @return array{title:string,documents:int,pages:int,collections:int,files:int,properties:string[],with_properties:int,collection:string,remote_images:int,unreadable:array<int,array{path:string,why:string}>,skipped:array<int,array{path:string,why:string}>}
+	 * @return array{title:string,documents:int,pages:int,collections:int,files:int,dated:int,properties:string[],with_properties:int,collection:string,remote_images:int,unreadable:array<int,array{path:string,why:string}>,skipped:array<int,array{path:string,why:string}>}
 	 */
 	public function summary(): array {
 		$plan       = $this->plan();
@@ -495,6 +562,7 @@ final class MarkdownUpload extends Upload {
 		}
 		return array( 'title' => $plan->title ) + $kinds + array(
 			'files'           => count( $plan->files ),
+			'dated'           => count( array_filter( array_column( $looks, 'dated' ) ) ),
 			'properties'      => array_column( $this->properties(), 'name' ),
 			'with_properties' => count( array_filter( array_column( $looks, 'own' ) ) ),
 			'collection'      => $this->collection_title(),

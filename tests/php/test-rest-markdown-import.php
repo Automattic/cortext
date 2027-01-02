@@ -12,6 +12,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Documents;
+use Cortext\Editor\RevisionThrottle;
 use Cortext\Import\Markdown\Importer;
 use Cortext\Import\Markdown\MarkdownUpload;
 use Cortext\Import\Report;
@@ -22,6 +23,7 @@ use Cortext\PostType\Field;
 use Cortext\Rest\DocumentsController;
 use Cortext\Rest\FieldsController;
 use Cortext\Rest\MarkdownImportController;
+use Cortext\Rest\RowsController;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_REST_Request;
@@ -125,9 +127,10 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 				'pages'           => 1,
 				'collections'     => 0,
 				'files'           => 1,
+				'dated'           => 0,
 				'properties'      => array( 'tags' ),
 				'with_properties' => 1,
-				'collection'      => 'Export',
+				'collection'      => 'Export properties',
 				'remote_images'   => 1,
 				'unreadable'      => array(
 					array(
@@ -173,7 +176,7 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 		$this->assertStringContainsString( '🧳', (string) get_post_meta( $lisbon, DocumentIdentity::META_KEY, true ) );
 
 		$collection = $this->document( 'Properties' );
-		$this->assertSame( 'Export', get_post( $collection )->post_title );
+		$this->assertSame( 'Export properties', get_post( $collection )->post_title );
 		$this->assertSame( array( $collection ), ( new Documents() )->membership_ids( $lisbon ) );
 		$this->assertSame( array( $collection ), ( new Documents() )->membership_ids( $this->document( 'Bread' ) ) );
 		$this->assertSame( array( 'reading', 'travel' ), $this->property( $lisbon, $collection, 'tags' ) );
@@ -236,6 +239,215 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 		$this->assertSame( array( $ideas ), ( new Documents() )->membership_ids( $this->document( 'Second' ) ) );
 		$this->assertSame( array(), ( new Documents() )->membership_ids( $this->document( 'Loose' ) ) );
 		$this->assertSame( $this->document( 'Export' ), (int) get_post( $this->document( 'First idea' ) )->post_parent );
+	}
+
+	/**
+	 * Dates in a file, the site's time zone, and what the document gets.
+	 *
+	 * @dataProvider data_dates
+	 * @param string      $entries  Front matter.
+	 * @param string      $zone     Site time zone.
+	 * @param string      $created  Created, in UTC.
+	 * @param string|null $edited   Last edited, in UTC, when it isn't the same.
+	 * @param array       $left     Properties it still has.
+	 * @param string[]    $reported Dates the result says weren't used.
+	 */
+	public function test_dates_in_a_file_are_the_documents( string $entries, string $zone, string $created, ?string $edited, array $left = array(), array $reported = array() ): void {
+		update_option( 'timezone_string', $zone );
+		$upload = $this->upload( array( 'Idea.md' => "---\n$entries\n---\nHello", 'Other.md' => 'Hello' ) ); // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+		$this->assertSame( 1, $upload['summary']['dated'] );
+		$this->assertSame( array_keys( $left ), $upload['summary']['properties'] );
+		$this->run_import( $upload['id'] );
+
+		$id   = $this->document( 'Idea' );
+		$post = get_post( $id );
+		$this->assertSame( array( $created, $edited ?? $created ), array( $post->post_date_gmt, $post->post_modified_gmt ) );
+		$this->assertSame( array( get_date_from_gmt( $created ), get_date_from_gmt( $edited ?? $created ) ), array( $post->post_date, $post->post_modified ) );
+		$this->assertSame( 'private', $post->post_status );
+		$collection = $this->document( 'Properties' );
+		$this->assertSame( array() === $left, 0 === $collection, 'No properties, no collection.' );
+		foreach ( $left as $name => $value ) {
+			$this->assertStringStartsWith( $value, (string) $this->property( $id, $collection, $name )[0] );
+		}
+		$this->assertSame( $reported, $this->report()[ Report::DATE_NOT_USED ] ?? array() );
+	}
+
+	public function data_dates(): array {
+		$madrid = 'Europe/Madrid';
+		return array(
+			'Mem'                    => array( "created_at: 2026-05-02T09:12:00Z\nupdated_at: 2026-06-11T18:40:00.123Z", $madrid, '2026-05-02 09:12:00', '2026-06-11 18:40:00' ),
+			'Joplin'                 => array( "created: 2019-05-01 16:54:00Z\nupdated: 2019-05-02 16:54:00Z", $madrid, '2019-05-01 16:54:00', '2019-05-02 16:54:00' ),
+			'another time zone'      => array( "created: 2026-05-02T09:12:00+09:00\nmodified: '2026-05-02T09:12:00-0330'", $madrid, '2026-05-02 00:12:00', '2026-05-02 12:42:00' ),
+			'the site clock'         => array( "created: 2026-01-02 09:12\nmodified: 2026-07-02T09:12:30", $madrid, '2026-01-02 08:12:00', '2026-07-02 07:12:30' ),
+			'only a day'             => array( "created: 2026-07-02\nmodified: 2026-07-03", 'America/New_York', '2026-07-02 04:00:00', '2026-07-03 04:00:00' ),
+			'Linter'                 => array( "date created: Saturday, May 2nd 2026, 9:12:00 am\ndate modified: Sunday, May 3rd 2026, 9:12:00 pm", $madrid, '2026-05-02 07:12:00', '2026-05-03 19:12:00' ),
+			'only created'           => array( 'Created-At: 2026-05-02T09:12:00Z', 'UTC', '2026-05-02 09:12:00', null ),
+			'only edited'            => array( 'updated_at: 2026-05-02T09:12:00Z', 'UTC', '2026-05-02 09:12:00', null ),
+			'edited before created'  => array( "created: 2026-05-02T09:12:00Z\nupdated: 2026-04-02T09:12:00Z", 'UTC', '2026-05-02 09:12:00', null ),
+			'two names, same date'   => array( "created_at: 2026-05-02T11:12:00+02:00\ncreated: 2026-05-02T09:12:00Z", 'UTC', '2026-05-02 09:12:00', null ),
+			'two names, two dates'   => array( "created_at: 2025-01-01T00:00:00Z\ncreated: 2026-05-02T09:12:00Z", 'UTC', '2026-05-02 09:12:00', null, array( 'created_at' => '2025-01-01' ) ),
+			'one that is not a date' => array( "created: 2026-05-02T09:12:00Z\nupdated: last spring", 'UTC', '2026-05-02 09:12:00', null, array( 'updated' => 'last spring' ), array( 'updated' ) ),
+			'a day that is not'      => array( "created: 2026-05-02T09:12:00Z\nupdated: '2026-02-30'", 'UTC', '2026-05-02 09:12:00', null, array( 'updated' => '2026-02-30' ), array( 'updated' ) ),
+			'one still to come'      => array( "created: 2026-05-02T09:12:00Z\nupdated: 2999-01-01", 'UTC', '2026-05-02 09:12:00', null, array( 'updated' => '2999-01-01' ), array( 'updated' ) ),
+			'the day of something'   => array( "created: 2026-05-02T09:12:00Z\ndate: 2026-05-09", 'UTC', '2026-05-02 09:12:00', null, array( 'date' => '2026-05-09' ) ),
+		);
+	}
+
+	public function test_a_clock_hours_ahead_of_the_site_means_now(): void {
+		$today = gmdate( 'Y-m-d' );
+		$ahead = gmdate( 'Y-m-d H:i:s', time() + 5 * HOUR_IN_SECONDS );
+		$later = gmdate( 'Y-m-d H:i:s', time() + 2 * DAY_IN_SECONDS );
+		$this->import(
+			array(
+				'Ahead.md' => "---\ncreated: $ahead\nupdated: $ahead\n---\nHello",
+				'Later.md' => "---\ncreated: $today\nupdated: $later\n---\nHello",
+				'Zoned.md' => "---\ncreated: $today\nupdated: {$ahead}Z\n---\nHello",
+			)
+		);
+
+		$post = get_post( $this->document( 'Ahead' ) );
+		$this->assertSame( 'private', $post->post_status );
+		$this->assertSame( '1', get_post_meta( $post->ID, Document::CREATED_BEFORE_IMPORT_META, true ) );
+		$this->assertEqualsWithDelta( time(), strtotime( $post->post_date_gmt . ' UTC' ), 60 );
+		$this->assertEqualsWithDelta( time(), strtotime( $post->post_modified_gmt . ' UTC' ), 60 );
+		$this->assertSame( array( 'updated', 'updated' ), $this->report()[ Report::DATE_NOT_USED ] );
+		$this->assertSame( array(), $this->property( $post->ID, $this->document( 'Properties' ), 'updated' ) );
+		foreach ( array( 'Later', 'Zoned' ) as $title ) {
+			$this->assertCount( 1, $this->property( $this->document( $title ), $this->document( 'Properties' ), 'updated' ), $title );
+		}
+	}
+
+	public function test_history_starts_with_the_document_as_it_came(): void {
+		$throttle = new RevisionThrottle();
+		$throttle->register();
+		$versions = array();
+		$note     = function ( int $version, int $id ) use ( &$versions ): void {
+			$versions[ get_post( $id )->post_title ][] = array( get_post( $version )->post_content, $this->property( $id, $this->document( 'Properties' ), 'tags' ) );
+		};
+		add_action( '_wp_put_post_revision', $note, 10, 2 );
+		try {
+			$this->import( $this->vault() );
+			$this->import( $this->vault() );
+		} finally {
+			remove_action( '_wp_put_post_revision', $note );
+			remove_filter( 'wp_save_post_revision_post_has_changed', array( $throttle, 'throttle_revision' ), 10 );
+			remove_filter( 'wp_save_post_revision_post_has_changed', array( $throttle, 'meta_changed' ), 10 );
+			add_filter( 'wp_save_post_revision_post_has_changed', 'wp_check_revisioned_meta_fields_have_changed', 10, 3 );
+			remove_filter( 'wp_revisions_to_keep', array( $throttle, 'cap_revisions' ), 10 );
+			remove_filter( 'wp_insert_post_data', array( $throttle, 'keep_revision_start' ), 10 );
+			remove_action( '_wp_put_post_revision', array( $throttle, 'settle_revision' ), 20 );
+			remove_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( $throttle, 'before_editor_save' ), 100 );
+			remove_action( 'rest_after_insert_' . Document::POST_TYPE, array( $throttle, 'keep_new_document' ), 100 );
+		}
+
+		$this->assertSame( array( 1, 1 ), array( count( $versions['Lisbon'] ), count( $versions['Bread'] ) ) );
+		$this->assertCount( 2, $versions, 'The pages that hold them have nothing of their own to keep.' );
+		list( $text, $tags ) = $versions['Lisbon'][0];
+		$this->assertStringContainsString( 'Eat', $text );
+		$this->assertSame( array( 'reading', 'travel' ), $tags, 'With its properties.' );
+	}
+
+	public function test_a_date_that_cannot_be_used_is_reported_without_properties_too(): void {
+		$this->import( array( 'Idea.md' => "---\ncreated: someday\n---\nHello", 'Other.md' => 'x' ), false ); // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+
+		$this->assertSame( array( 'created' ), $this->report()[ Report::DATE_NOT_USED ] );
+		$this->assertEqualsWithDelta( time(), strtotime( get_post( $this->document( 'Idea' ) )->post_date_gmt . ' UTC' ), 60 );
+	}
+
+	public function test_only_people_who_edit_an_imported_document_see_when_that_was(): void {
+		$this->import( $this->vault() );
+		$lisbon = $this->document( 'Lisbon' );
+		$made   = (int) wp_insert_post( array( 'post_type' => Document::POST_TYPE, 'post_title' => 'Made here', 'post_status' => 'private' ) ); // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+		$read   = static function ( int $id, string $context ): array {
+			$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents/' . $id );
+			$request->set_param( 'context', $context );
+			$response = new WP_REST_Response( array() );
+			return ( new RowsController() )->filter_rest_prepare_row( $response, get_post( $id ), $request )->get_data();
+		};
+
+		$this->assertEqualsWithDelta( time(), strtotime( $read( $lisbon, 'edit' )['imported_at'] ), 60 );
+		$this->assertStringStartsWith( '2024-05-06T07:08:09', $read( $lisbon, 'edit' )['created_at'] );
+		$this->assertArrayNotHasKey( 'imported_at', $read( $lisbon, 'view' ) );
+		$this->assertArrayNotHasKey( 'imported_at', $read( $made, 'edit' ) );
+		foreach ( array( 'Export', 'Trips', 'Properties' ) as $holder ) {
+			$this->assertEqualsWithDelta( time(), strtotime( $read( $this->document( $holder ), 'edit' )['imported_at'] ), 60, $holder );
+			$this->assertFalse( $read( $this->document( $holder ), 'edit' )['created_before_import'], $holder );
+		}
+	}
+
+	public function test_importing_again_leaves_every_date_as_it_was(): void {
+		$files              = $this->vault();
+		$files['Dated.md']  = "---\ncreated_at: 2025-01-01T00:00:00Z\nupdated_at: 2025-02-01T00:00:00Z\ntags: [a]\n---\nText";
+		$files['Edited.md'] = $files['Dated.md'];
+		$this->import( $files, false );
+		$dated  = $this->document( 'Dated' );
+		$edited = $this->document( 'Edited' );
+		foreach ( array( $dated, $edited ) as $id ) {
+			update_post_meta( $id, Document::IMPORTED_META, '2026-01-01 10:00:00' );
+		}
+		wp_update_post( array( 'ID' => $edited, 'post_content' => 'Mine' ) ); // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+		$now = get_post( $edited )->post_modified_gmt;
+		$this->assertEqualsWithDelta( time(), strtotime( $now . ' UTC' ), 60, 'An edit moves it.' );
+
+		// The second one adds the properties to them; the third, nothing.
+		$this->import( $files );
+		$this->import( $files );
+
+		$this->assertSame( array( '2025-01-01 00:00:00', '2025-02-01 00:00:00' ), array( get_post( $dated )->post_date_gmt, get_post( $dated )->post_modified_gmt ) );
+		$this->assertSame( $now, get_post( $edited )->post_modified_gmt );
+		$this->assertSame( array( $this->document( 'Properties' ) ), ( new Documents() )->membership_ids( $dated ) );
+		foreach ( array( $dated, $edited ) as $id ) {
+			$this->assertSame( '2026-01-01 10:00:00', get_post_meta( $id, Document::IMPORTED_META, true ) );
+		}
+	}
+
+	public function test_importing_sends_nothing(): void {
+		$sent = 0;
+		$note = static function () use ( &$sent ): bool {
+			++$sent;
+			return true;
+		};
+		add_filter( 'pre_wp_mail', $note );
+		$this->import( $this->vault() );
+		remove_filter( 'pre_wp_mail', $note );
+
+		$this->assertSame( 0, $sent );
+	}
+
+	public function test_collections_a_document_goes_in_are_not_a_property(): void {
+		$files = array(
+			'notes/Both.md'        => "---\ncollections: [Ideas, Lost]\n---\nHello",
+			'notes/In.md'          => "---\ncollections:\n  - ideas\n---\nHello",
+			'notes/Nowhere.md'     => "---\ncollections: [Lost]\n---\nHello",
+			'collections/Ideas.md' => "# Ideas\n\n- [In](../notes/In.md)\n",
+			'export-report.md'     => 'Exported 3 notes',
+		);
+		$this->import( $files );
+
+		$ideas      = $this->document( 'Ideas' );
+		$properties = $this->document( 'Properties' );
+		$this->assertSame( array( $ideas ), ( new Documents() )->membership_ids( $this->document( 'In' ) ) );
+		$this->assertEqualsCanonicalizing( array( $ideas, $properties ), ( new Documents() )->membership_ids( $this->document( 'Both' ) ), 'It names the collection, even if the collection doesn’t name it.' );
+		$this->assertSame( array( 'Lost' ), $this->property( $this->document( 'Both' ), $properties, 'collections' ) );
+		$this->assertSame( array( 'Lost' ), $this->property( $this->document( 'Nowhere' ), $properties, 'collections' ) );
+
+		$this->start_over();
+		unset( $files['notes/Both.md'], $files['notes/Nowhere.md'] );
+		$this->import( $files );
+		$this->assertSame( 0, $this->document( 'Properties' ) );
+	}
+
+	public function test_a_collection_that_cannot_be_read_stays_as_a_property(): void {
+		$this->import(
+			array(
+				'notes/In.md'          => "---\ncollections: [Ideas]\n---\nHello",
+				'notes/Two.md'         => 'Hello',
+				'collections/Ideas.md' => "\xFF\xFE\x00B",
+				'collections/Good.md'  => "# Good\n\n- [Two](../notes/Two.md)\n",
+				'export-report.md'     => 'Exported 2 notes',
+			)
+		);
+		$this->assertSame( array( 'Ideas' ), $this->property( $this->document( 'In' ), $this->document( 'Properties' ), 'collections' ) );
 	}
 
 	public function test_importing_again_makes_nothing_twice_and_keeps_edits(): void {
@@ -365,24 +577,38 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 		$this->assertGreaterThan( 10, $deaths );
 	}
 
+	public function test_a_request_that_dies_loses_no_date_and_no_collection(): void {
+		$files = array(
+			'notes/In.md'          => "---\ncreated_at: 2024-01-01T00:00:00Z\nupdated_at: 2024-02-01T00:00:00Z\ncollections: [Ideas, Lost]\n---\nHello",
+			'collections/Ideas.md' => "# Ideas\n\nNothing listed.\n",
+			'collections/More.md'  => "# More\n\n- [In](../notes/In.md)\n",
+			'export-report.md'     => 'Exported 1 note',
+		);
+		$this->assertGreaterThan( 30, $this->die_everywhere( static function (): void {}, $files ) );
+		$this->assertStringContainsString( '"2024-01-01 00:00:00 2024-02-01 00:00:00"', $this->snapshot() );
+		$this->assertCount( 3, ( new Documents() )->membership_ids( $this->document( 'In' ) ) );
+	}
+
 	/**
 	 * Imports the vault with a request that dies at every step it can, and
 	 * checks that the next one ends up with what an import with no trouble
 	 * makes.
 	 *
-	 * @param callable $prepare Leaves the site as it is before the import.
+	 * @param callable   $prepare Leaves the site as it is before the import.
+	 * @param array|null $files   Files to import instead of the vault.
 	 * @return int Times it died.
 	 */
-	private function die_everywhere( callable $prepare ): int {
+	private function die_everywhere( callable $prepare, ?array $files = null ): int {
+		$files ??= $this->vault();
 		$prepare();
-		$this->import( $this->vault() );
+		$this->import( $files );
 		$whole = $this->snapshot();
 		$hooks = array( 'wp_insert_post', 'updated_option', 'add_attachment', 'added_post_meta', 'updated_post_meta', 'deleted_post_meta', 'set_object_terms' );
 
 		for ( $at = 1; $at < 2000; $at++ ) {
 			$this->start_over();
 			$prepare();
-			$upload = $this->upload( $this->vault() );
+			$upload = $this->upload( $files );
 			$left   = $at;
 			$die    = static function () use ( &$left ): void {
 				if ( 0 === --$left ) {
@@ -536,9 +762,9 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 
 	public function test_loose_files_name_their_collection_too(): void {
 		$one = $this->upload_loose( array( 'Idea.md' => "---\ntags: [x]\n---\nHello" ) );
-		$this->assertSame( 'Markdown files', $one['summary']['collection'] );
+		$this->assertSame( 'Markdown files properties', $one['summary']['collection'] );
 		$this->run_import( $one['id'] );
-		$this->assertSame( array( $this->document( 'Markdown files' ) ), ( new Documents() )->membership_ids( $this->document( 'Idea' ) ) );
+		$this->assertSame( array( $this->document( 'Properties' ) ), ( new Documents() )->membership_ids( $this->document( 'Idea' ) ) );
 	}
 
 	public function test_a_file_that_always_ends_the_request_is_left_out_and_reported(): void {
@@ -595,6 +821,9 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 		$this->run_import( $upload['id'] );
 
 		$this->assertStringContainsString( 'Mine', $this->content( $mine ) );
+		foreach ( array( Importer::META_SOURCE, Importer::META_ROOT, Importer::META_PENDING, Document::IMPORTED_META ) as $mark ) {
+			$this->assertFalse( metadata_exists( 'post', $mine, $mark ), $mark );
+		}
 		$titled = array_filter( $this->documents(), static fn( $post ): bool => 'Lisbon' === $post->post_title );
 		$this->assertCount( 2, $titled );
 	}
@@ -1162,15 +1391,13 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 	}
 
 	/**
-	 * A document's title. The collection for the properties goes by the
-	 * same one as the page it's in, so here it's `Properties`.
+	 * A document's title. The collection for the properties is named after
+	 * what was imported, so here it's `Properties`.
 	 *
 	 * @param object $post Document.
 	 */
 	private function title_of( object $post ): string {
-		$parent = get_post( (int) $post->post_parent );
-		$is_own = $parent && $parent->ID !== $post->ID && $parent->post_title === $post->post_title && Document::is_collection( (int) $post->ID );
-		return $is_own ? 'Properties' : $post->post_title;
+		return in_array( $post->post_title, array( 'Export properties', 'Markdown files properties' ), true ) ? 'Properties' : $post->post_title;
 	}
 
 	/**
@@ -1244,7 +1471,8 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 			$all[ $title ] = array(
 				'in'     => $names[ get_post( $id )->post_parent ] ?? '',
 				'text'   => $text,
-				'date'   => 'Lisbon' === $title ? get_post( $id )->post_date_gmt : '',
+				'date'   => get_post( $id )->post_date_gmt < '2026' ? get_post( $id )->post_date_gmt . ' ' . get_post( $id )->post_modified_gmt : '',
+				'import' => '' !== get_post_meta( $id, Document::IMPORTED_META, true ),
 				'member' => array_map( static fn( int $one ): string => $names[ $one ] ?? '?', ( new Documents() )->membership_ids( $id ) ),
 				'tags'   => $this->property( $id, $this->document( 'Properties' ), 'tags' ),
 				'stars'  => $this->property( $id, $this->document( 'Properties' ), 'stars' ),
