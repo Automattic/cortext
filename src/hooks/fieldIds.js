@@ -42,3 +42,22 @@ export function toMetaFieldsString( recordId ) {
 	}
 	return String( id );
 }
+
+const PROPERTY_META_PREFIXES = [
+	FIELD_PREFIX,
+	'place-coords-',
+	'place-address-',
+	'person-guests-',
+];
+
+/**
+ * Whether a document's meta key holds a property's value, or part of it.
+ *
+ * @param {string} key Meta key.
+ * @return {boolean} False for what the document itself has, such as its icon.
+ */
+export function isPropertyMetaKey( key ) {
+	return PROPERTY_META_PREFIXES.some( ( prefix ) =>
+		key.startsWith( prefix )
+	);
+}

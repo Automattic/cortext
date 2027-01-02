@@ -8,12 +8,14 @@ import './components/registerBlocks';
 import './components/dataViewsFieldTerms';
 
 import { router, RouterProvider } from './router';
+import { leaveOutPropertyValues } from './utils/leaveOutPropertyValues';
 import { parseRawNonceError } from './utils/parseRawNonceError';
 import { trackPendingWrites } from './utils/pendingWrites';
 import { sendVisitCount } from './settings';
 
 const root = document.getElementById( 'cortext-root' );
 if ( root ) {
+	apiFetch.use( leaveOutPropertyValues );
 	apiFetch.use( parseRawNonceError );
 	apiFetch.use( trackPendingWrites );
 	window.cortextRouter = router;

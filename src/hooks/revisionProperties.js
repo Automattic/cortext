@@ -2,6 +2,7 @@ import { store as coreStore } from '@wordpress/core-data';
 import { store as editorStore } from '@wordpress/editor';
 
 import { unlock } from '../lock-unlock';
+import { isPropertyMetaKey } from './fieldIds';
 
 export const BASE_REVISION_FIELDS = [
 	'id',
@@ -39,12 +40,8 @@ export function revisionIdentifier( revision, revisionKey = 'id' ) {
 
 function propertyMeta( meta ) {
 	return Object.fromEntries(
-		Object.entries( meta ?? {} ).filter(
-			( [ key ] ) =>
-				key.startsWith( 'field-' ) ||
-				key.startsWith( 'place-coords-' ) ||
-				key.startsWith( 'place-address-' ) ||
-				key.startsWith( 'person-guests-' )
+		Object.entries( meta ?? {} ).filter( ( [ key ] ) =>
+			isPropertyMetaKey( key )
 		)
 	);
 }
