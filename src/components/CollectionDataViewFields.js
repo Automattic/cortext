@@ -22,6 +22,7 @@ import CollectionFieldsContext from './collectionFieldsContextObject';
 import RollupInvalidHint from './fields/RollupInvalidHint';
 import { filesPreviewField } from './fields/FilesPreview';
 import { canEditRow } from '../documents/readOnly';
+import { editedTitle, titleText } from '../documents/title';
 
 export const TITLE_LABEL = __( 'Title', 'cortext' );
 const TITLE_FILTER_OPERATORS = [
@@ -155,9 +156,8 @@ function TitleCell( { item } ) {
 				label={ TITLE_LABEL }
 				readOnly={ ! showInlineOpen }
 				describedBy={ depth > 0 ? levelId : undefined }
-				getValue={ ( ctx ) =>
-					ctx.item?.title?.raw ?? ctx.item?.title?.rendered ?? ''
-				}
+				getValue={ ( ctx ) => titleText( ctx.item?.title ) }
+				toSaved={ ( text ) => editedTitle( text, item?.title ) }
 			/>
 			<SubItemsLevel id={ levelId } depth={ depth } />
 			{ item?.cortext_frozen ? (
@@ -195,16 +195,7 @@ export const TITLE_FIELD = {
 			{ TITLE_LABEL }
 		</span>
 	),
-	// Prefer `title.raw` over `title.rendered` so sort comparisons use
-	// the unfiltered string (the_title encodes `&` as `&#038;`, which
-	// would otherwise sort under that literal entity). Same reason as
-	// `mapField`'s label fallback in `src/hooks/fieldMapping.js`.
-	getValue: ( { item } ) => {
-		const title = item?.title;
-		return typeof title === 'string'
-			? title
-			: title?.raw ?? title?.rendered ?? '';
-	},
+	getValue: ( { item } ) => titleText( item?.title ),
 	render: ( { item } ) => <TitleCell item={ item } />,
 	// Cards show the icon alone for documents without a title.
 	rendersIcon: true,

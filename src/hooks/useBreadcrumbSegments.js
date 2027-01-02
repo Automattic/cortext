@@ -15,20 +15,13 @@ import { rowSourceCollectionSearch } from '../router/rowSourceCollection';
 import { TEMPLATE_POST_TYPE, templateCollectionId } from '../templates/actions';
 import { templatesListUri } from '../templates/uris';
 import useAncestors from './useAncestors';
+import { titleText } from '../documents/title';
 
 const TRAIT_TAXONOMY = 'crtxt_trait';
 const TRAIT_TERMS_QUERY = { per_page: 100, context: 'view' };
 
-// Prefer `title.raw` over `title.rendered`: WordPress runs rendered titles
-// through its formatting pipeline, so `&` becomes `&#038;` etc. React would
-// then show the literal entity text in the bar (we don't use
-// `dangerouslySetInnerHTML`). Both fields are available under edit context.
 function titleOf( entity ) {
-	return (
-		entity?.title?.raw?.trim() ||
-		entity?.title?.rendered?.trim() ||
-		__( '(untitled)', 'cortext' )
-	);
+	return titleText( entity?.title ).trim() || __( '(untitled)', 'cortext' );
 }
 
 function termIdsOf( record ) {
@@ -323,7 +316,7 @@ export default function useBreadcrumbSegments(
 				segments.push( {
 					key: `template:${ templateId }`,
 					label:
-						template?.title?.raw?.trim() ||
+						titleText( template?.title ).trim() ||
 						__( 'Untitled template', 'cortext' ),
 					onClick: null,
 					isCurrent: true,
@@ -349,7 +342,7 @@ export default function useBreadcrumbSegments(
 		openFromCollection,
 		isTemplateTrail,
 		navigate,
-		template?.title?.raw,
+		template?.title,
 		templateId,
 		trailCollectionId,
 	] );

@@ -4,6 +4,7 @@ import { __ } from '@wordpress/i18n';
 
 import { DOCUMENT_POST_TYPE } from '../collections';
 import { computeDocumentUri } from '../router/useResolveEntity';
+import { titleText } from '../documents/title';
 
 // Cortext-scoped source for Gutenberg's link autocomplete.
 //
@@ -54,7 +55,7 @@ export async function fetchCortextLinkSuggestions(
 			// its parent page.
 			parent: record.parent ?? 0,
 			collectionId: record.cortext_row_collection || 0,
-			title: record.title?.raw || __( '(untitled)', 'cortext' ),
+			title: titleText( record.title ) || __( '(untitled)', 'cortext' ),
 			singular_name: record.meta?.cortext_singular_name ?? '',
 			type: DOCUMENT_POST_TYPE,
 			kind: 'post-type',

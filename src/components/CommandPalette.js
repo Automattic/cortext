@@ -72,6 +72,7 @@ import {
 	TRAITS_URI,
 } from '../router/useResolveEntity';
 import { isWordPressAffordancesEnabled } from '../settings';
+import { titleText } from '../documents/title';
 
 const OPEN_COMMAND_PALETTE_EVENT = 'cortext:open-command-palette';
 const DEFAULT_COMMAND_CONTEXT = 'root';
@@ -466,7 +467,9 @@ function CommandPaletteContents( {
 		const documentEntry = ( prefix, document, extra ) => ( {
 			value: `${ prefix }-${ document.id }`,
 			label: documentTitle( document ),
-			location: document.collection?.title || document.parent_title,
+			location: titleText(
+				document.collection?.title || document.parent_title
+			),
 			icon: listIconForRecord( document ),
 			document,
 			run: () => {

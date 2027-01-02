@@ -4,14 +4,12 @@ import computeCascadeRoots from '../computeCascadeRoots';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../../hooks/useDelayedFlag';
+import { titleText } from '../../documents/title';
 
 export const EMPTY_COUNTS = Object.freeze( { total: 0 } );
 
 export function optionalTitleText( title ) {
-	if ( typeof title === 'string' && title.trim() ) {
-		return title.trim();
-	}
-	return title?.rendered?.trim() || title?.raw?.trim() || '';
+	return titleText( title ).trim();
 }
 
 export function buildBreadcrumb( record, ancestorById ) {

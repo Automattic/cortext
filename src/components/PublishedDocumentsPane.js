@@ -41,6 +41,7 @@ import { useDocumentTrashInvalidation } from '../hooks/documentTrashInvalidation
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
+import { titleText } from '../documents/title';
 
 const DEFAULT_LAYOUTS = {
 	table: { layout: { density: 'compact' } },
@@ -62,14 +63,6 @@ const DEFAULT_VIEW = {
 const TYPE_DOCUMENT = 'document';
 const TYPE_COLLECTION = 'collection';
 
-function titleText( entity ) {
-	const title = entity?.title;
-	if ( typeof title === 'string' ) {
-		return title.trim();
-	}
-	return title?.raw?.trim() || title?.rendered?.trim() || '';
-}
-
 function documentTypeValue( record ) {
 	if ( definesTrait( record ) ) {
 		return TYPE_COLLECTION;
@@ -82,7 +75,7 @@ function buildItems( documents ) {
 	return ( documents ?? [] ).map( ( document ) => ( {
 		key: `document-${ document.id }`,
 		id: document.id,
-		title: titleText( document ) || untitled,
+		title: titleText( document.title ).trim() || untitled,
 		modified: document.modified ?? document.modified_gmt ?? '',
 		link: document.link ?? '',
 		source: document,

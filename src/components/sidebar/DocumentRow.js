@@ -30,6 +30,7 @@ import { openHistory } from '../../hooks/historyRequest';
 import { useSurfaceFocusIntent } from '../SurfaceFocusContext';
 import { isComposingEvent } from '../../utils/keyboard';
 import { isPressAndHold } from './dragSensors';
+import { editedTitle, titleText } from '../../documents/title';
 
 /**
  * The copy of a sidebar row that follows the pointer or the keyboard while
@@ -188,18 +189,12 @@ export default function DocumentRow( {
 	// opens its title editor as soon as it renders.
 	useEffect( () => {
 		if ( autoRenameId === recordId ) {
-			setDraftTitle( record.title?.raw ?? record.title?.rendered ?? '' );
+			setDraftTitle( titleText( record.title ) );
 			setIsRenaming( true );
 			isNamingNewRef.current = true;
 			onAutoRenameConsumed?.();
 		}
-	}, [
-		autoRenameId,
-		recordId,
-		record.title?.raw,
-		record.title?.rendered,
-		onAutoRenameConsumed,
-	] );
+	}, [ autoRenameId, recordId, record.title, onAutoRenameConsumed ] );
 
 	useEffect( () => {
 		if ( isRenaming ) {
@@ -210,9 +205,10 @@ export default function DocumentRow( {
 
 	function commitRename() {
 		const next = draftTitle.trim();
-		const previous = record.title?.raw ?? record.title?.rendered ?? '';
-		if ( next && next !== previous ) {
-			rename( record, next ).catch( () => {} );
+		if ( next && next !== titleText( record.title ) ) {
+			rename( record, editedTitle( next, record.title ) ).catch(
+				() => {}
+			);
 		}
 		setIsRenaming( false );
 	}
@@ -222,7 +218,7 @@ export default function DocumentRow( {
 	}
 
 	function startRename() {
-		setDraftTitle( record.title?.raw ?? record.title?.rendered ?? '' );
+		setDraftTitle( titleText( record.title ) );
 		setIsRenaming( true );
 		isNamingNewRef.current = false;
 	}

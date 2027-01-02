@@ -1299,6 +1299,8 @@ export default function EditableCell( {
 	relation,
 	label,
 	getValue,
+	// Turns the edited value into the one to save, when they differ.
+	toSaved = ( next ) => next,
 	readOnly: isFieldReadOnly = false,
 	// ID of an element that says more about the value.
 	describedBy,
@@ -1528,7 +1530,7 @@ export default function EditableCell( {
 		setIsSaving( true );
 		setError( null );
 		try {
-			await saveRowField( rowId, fieldId, next );
+			await saveRowField( rowId, fieldId, toSaved( next ) );
 			setError( null );
 			/* translators: %s: property name, like "Status". */
 			speak( sprintf( __( '%s saved.', 'cortext' ), label ) );

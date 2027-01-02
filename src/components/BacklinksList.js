@@ -3,6 +3,7 @@ import { Button } from '@wordpress/components';
 import { useCurrentViewMode } from './CurrentViewModeContext';
 import { useDocumentPeekActions } from './DocumentPeekProvider';
 import { documentTitle, listIconForRecord } from '../documents';
+import { titleText } from '../documents/title';
 import './BacklinksPanel.scss';
 
 // Shared list of backlink sources. Each row shows the source's icon and title,
@@ -48,7 +49,7 @@ export default function BacklinksList( { sources, onNavigate } ) {
 							</span>
 							{ source.collection?.title ? (
 								<span className="cortext-backlinks__crumb">
-									{ source.collection.title }
+									{ titleText( source.collection.title ) }
 								</span>
 							) : null }
 						</span>

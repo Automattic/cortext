@@ -24,6 +24,7 @@ import { PROPERTY_CLASS } from './constants';
 import { watchMentionMenu } from './menuShape';
 import { searchPeople } from './peopleDirectory';
 import { propertyPlaceholder, propertySnapshot } from './propertySnapshot';
+import { titleText } from '../../documents/title';
 
 export const MENTION_COMPLETER_NAME = 'cortext/mention';
 
@@ -333,7 +334,7 @@ function useSearchItems( filterValue ) {
 							PLACE_QUERY
 					  )
 					: null;
-				return record?.title?.raw || record?.title?.rendered || '';
+				return titleText( record?.title );
 			} );
 		},
 		[ results.documents ]

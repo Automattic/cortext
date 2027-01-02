@@ -1,5 +1,7 @@
 import { __, sprintf } from '@wordpress/i18n';
 
+import { titleText } from './title';
+
 /**
  * The collections a document shows as traits and as property groups.
  *
@@ -144,7 +146,7 @@ export function withInheritedFrom( collections ) {
  * @return {string} Label for the trait.
  */
 export function traitLabel( singularName, title ) {
-	return singularName?.trim() || title;
+	return singularName?.trim() || titleText( title );
 }
 
 /**
@@ -167,7 +169,7 @@ export function newPropertyScope( singularName, title ) {
 	return sprintf(
 		/* translators: %s: collection title, like "Authors". */
 		__( 'Every document in %s gets this property.', 'cortext' ),
-		title
+		titleText( title )
 	);
 }
 

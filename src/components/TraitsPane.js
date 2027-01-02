@@ -28,6 +28,7 @@ import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
 import { collectionColorStyle } from '../documents/collectionColor';
+import { titleText } from '../documents/title';
 
 // The two counts are short, so they get narrow columns and the text columns
 // keep the room.
@@ -76,7 +77,11 @@ function buildItems( traits, templates ) {
 	const byId = new Map(
 		traits.map( ( trait ) => [
 			trait.id,
-			{ ...trait, name: traitLabel( trait.singular_name, trait.title ) },
+			{
+				...trait,
+				title: titleText( trait.title ),
+				name: traitLabel( trait.singular_name, trait.title ),
+			},
 		] )
 	);
 	return [ ...byId.values() ].map( ( trait ) => ( {

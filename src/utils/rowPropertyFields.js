@@ -15,6 +15,7 @@ import {
 	TEMPLATE_META_COLLECTION_ID,
 	TEMPLATE_POST_TYPE,
 } from '../templates/actions';
+import { titleText } from '../documents/title';
 
 const TRAIT_TAXONOMY = 'crtxt_trait';
 const RETIRED_STATUSES = new Set( [ 'trash', 'crtxt_archived' ] );
@@ -49,7 +50,7 @@ function withTraitsOnCollidingNames( fields, collections ) {
 		return {
 			...field,
 			propertyTrait: {
-				title: owner.title?.raw || owner.title?.rendered || '',
+				title: titleText( owner.title ),
 				icon: owner.meta?.cortext_document_icon ?? '',
 			},
 		};

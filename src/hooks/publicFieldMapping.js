@@ -21,6 +21,7 @@ import {
 import { peopleFromValue } from '../components/fields/PersonChips';
 import PublicTitle, { publicRowLink } from '../components/PublicTitle';
 import RelationRefChips from '../components/relations/RelationRefChips';
+import { titleText } from '../documents/title';
 
 const PUBLIC_SEARCHABLE_TYPES = new Set( [
 	'text',
@@ -65,7 +66,7 @@ const TITLE_FIELD = {
 	enableHiding: false,
 	enableSorting: false,
 	filterBy: publicFilterByForType( 'text' ),
-	getValue: ( { item } ) => textValue( item?.title?.rendered ),
+	getValue: ( { item } ) => titleText( item?.title ),
 	rendersIcon: true,
 	render: ( { item } ) => <PublicTitle item={ item } />,
 };
@@ -163,11 +164,7 @@ function relationTitle( entry ) {
 	if ( typeof entry !== 'object' ) {
 		return String( entry );
 	}
-	return (
-		entry?.title?.raw ||
-		entry?.title?.rendered ||
-		( entry?.id ? `#${ entry.id }` : '' )
-	);
+	return titleText( entry?.title ) || ( entry?.id ? `#${ entry.id }` : '' );
 }
 
 function formatPublicRelation( value ) {

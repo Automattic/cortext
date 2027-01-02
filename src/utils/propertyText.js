@@ -16,6 +16,7 @@ import { parseDateRange } from './dateRange';
 import { placeText } from './place';
 import { rollupDisplayType } from '../hooks/fieldMapping';
 import { valueForField } from '../components/rowDetailUtils';
+import { titleText } from '../documents/title';
 
 export const SYSTEM_PROPERTY_KEYS = [
 	'created_at',
@@ -85,7 +86,10 @@ export function formatPropertyText( value, config ) {
 
 	if ( type === 'relation' ) {
 		return ( Array.isArray( value ) ? value : [] )
-			.map( ( ref ) => ref?.title?.raw || __( '(untitled)', 'cortext' ) )
+			.map(
+				( ref ) =>
+					titleText( ref?.title ) || __( '(untitled)', 'cortext' )
+			)
 			.join( ', ' );
 	}
 

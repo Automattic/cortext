@@ -7,6 +7,7 @@ import { addFilter } from '@wordpress/hooks';
 
 import { useRevisionedDocumentIdentity } from '../hooks/useRevisions';
 import { changedWords } from '../utils/changedWords';
+import { titleText } from '../documents/title';
 
 function ChangedTitle( { before, after } ) {
 	const blockProps = useBlockProps( { className: 'is-revision-modified' } );
@@ -33,8 +34,8 @@ function RevisionedTitle( { BlockEdit, ...props } ) {
 		} );
 	return titleChanged ? (
 		<ChangedTitle
-			before={ previousRevision.title?.raw ?? '' }
-			after={ currentRevision.title?.raw ?? '' }
+			before={ titleText( previousRevision.title ) }
+			after={ titleText( currentRevision.title ) }
 		/>
 	) : (
 		<BlockEdit { ...props } />

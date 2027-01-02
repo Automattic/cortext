@@ -13,6 +13,7 @@ import { useDocumentRecord } from '../documents';
 import { DOCUMENT_POST_TYPE } from '../collections';
 import { definesTrait } from '../documents/capabilities';
 import { useSurfaceFocusIntent } from './SurfaceFocusContext';
+import { titleText } from '../documents/title';
 
 const RECENT_REPOSITION_OPTIONS = {
 	duration: 180,
@@ -51,11 +52,11 @@ function runNodeAnimation( node, keyframes, options ) {
 }
 
 function recentTitle( recent ) {
-	return recent?.title?.trim?.() || __( '(untitled)', 'cortext' );
+	return titleText( recent?.title ).trim() || __( '(untitled)', 'cortext' );
 }
 
 function recentContextTitle( recent ) {
-	return recent?.collection?.title?.trim?.() ?? '';
+	return titleText( recent?.collection?.title ).trim();
 }
 
 function recentDisplayTitle( recent ) {

@@ -3,6 +3,8 @@ import { useInstanceId } from '@wordpress/compose';
 import { __, sprintf } from '@wordpress/i18n';
 import { chevronRight } from '@wordpress/icons';
 
+import { titleText } from '../documents/title';
+
 const stopPropagation = ( event ) => event.stopPropagation();
 
 /**
@@ -30,7 +32,8 @@ export default function SubItemsToggle( { item, subItems } ) {
 	}
 
 	const isExpanded = subItems.expandedIds.has( item.id );
-	const title = item.title?.raw?.trim() || __( '(untitled)', 'cortext' );
+	const title =
+		titleText( item.title ).trim() || __( '(untitled)', 'cortext' );
 	const label = isExpanded
 		? sprintf(
 				/* translators: %s: title of the document that shows its sub-items */

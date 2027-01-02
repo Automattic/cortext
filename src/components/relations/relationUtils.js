@@ -1,5 +1,7 @@
 import { __, sprintf } from '@wordpress/i18n';
 
+import { titleText } from '../../documents/title';
+
 export function relationIds( value ) {
 	const list = Array.isArray( value ) ? value : [ value ];
 	return list
@@ -16,7 +18,7 @@ export function relationTitle( entry ) {
 	if ( ! entry ) {
 		return '';
 	}
-	return entry?.title?.raw || entry?.title?.rendered || `#${ entry?.id }`;
+	return titleText( entry?.title ) || `#${ entry?.id }`;
 }
 
 export function isArchivedRelationRef( entry ) {

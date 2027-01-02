@@ -15,6 +15,7 @@ import { ReadOnlyDataView, normalizePublicView } from './PublicDataView';
 import { FieldTypeIcon } from './fields/fieldTypes';
 import { RelationChips } from './relations/RelationEditor';
 import { SkeletonLine } from './Skeleton';
+import { titleText } from '../documents/title';
 
 const PREVIEW_ROWS = 8;
 const MAX_PREVIEW_PROPERTIES = 6;
@@ -146,7 +147,7 @@ export function PreviewTable( { collectionId, attributes } ) {
 	}
 
 	const { data, fields, paginationInfo } = stateFromBody( body );
-	const title = attributes ? body.collection?.title?.raw : '';
+	const title = attributes ? titleText( body.collection?.title ) : '';
 	return (
 		<div className="cortext-command-palette__preview-table">
 			{ title && (
