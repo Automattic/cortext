@@ -460,7 +460,6 @@ export default function Sidebar( {
 		draggedPage,
 		draggedDepth,
 		activeDrop,
-		moveDocumentInto,
 		handlers,
 	} = useSidebarDnd( {
 		pages,
@@ -1409,14 +1408,12 @@ export default function Sidebar( {
 				/>
 			) }
 			{ movingRecord ? (
-				<MoveDocumentModal
-					record={ movingRecord }
-					records={ pages }
-					onMove={ ( parentId ) =>
-						moveDocumentInto( movingRecord.id, parentId )
-					}
-					onClose={ () => setMovingRecord( null ) }
-				/>
+				<DocumentsProvider { ...documentsHandlers }>
+					<MoveDocumentModal
+						record={ movingRecord }
+						onClose={ () => setMovingRecord( null ) }
+					/>
+				</DocumentsProvider>
 			) : null }
 			{ templatesModal ? (
 				<TemplatesManagerModal

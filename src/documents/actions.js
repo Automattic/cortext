@@ -561,18 +561,39 @@ export async function renameDocument( record, title, ctx ) {
 }
 
 // Moves a document under another one, or to the top level with parent 0. It
-// goes last in its new branch, which the sidebar opens to show it.
-export async function moveDocument( record, parentId, ctx ) {
+// goes last in its new branch, which the sidebar opens to show it, calling
+// `onReveal` once it has.
+export async function moveDocument( record, parentId, ctx, onReveal ) {
+	const noticeId = 'cortext-document-move-success';
 	await runAbility( 'cortext/document-move', {
 		id: record.id,
 		parent: parentId,
 	} );
 	const moved = await receiveChangedDocument( record.id, ctx );
-	applyInvalidationPack( ctx.invalidateResolution, afterDocumentTrash );
-	notifySidebarTreeChanged( { revealId: Number( record.id ) } );
+	const refresh = () => {
+		applyInvalidationPack( ctx.invalidateResolution, afterDocumentTrash );
+		notifySidebarTreeChanged( { revealId: Number( record.id ), onReveal } );
+	};
+	refresh();
+	// The move only changed this document's order, so its old one puts it back
+	// in the same place.
+	const putBack = async () => {
+		await ctx.saveEntityRecord(
+			'postType',
+			DOCUMENT_POST_TYPE,
+			{
+				id: record.id,
+				parent: record.parent || 0,
+				menu_order: record.menu_order || 0,
+			},
+			{ throwOnError: true }
+		);
+		refresh();
+	};
 	ctx.createSuccessNotice?.( __( 'Document moved.', 'cortext' ), {
-		id: 'cortext-document-move-success',
+		id: noticeId,
 		type: 'snackbar',
+		actions: undoAction( ctx, putBack, noticeId ),
 	} );
 	return moved;
 }

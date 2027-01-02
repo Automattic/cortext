@@ -162,7 +162,8 @@ export function useDocumentActions() {
 	);
 
 	const move = useCallback(
-		async ( record, parentId ) => moveDocument( record, parentId, ctx ),
+		async ( record, parentId, onReveal ) =>
+			moveDocument( record, parentId, ctx, onReveal ),
 		[ ctx ]
 	);
 

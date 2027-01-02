@@ -805,7 +805,7 @@ final class Documents {
 	 *
 	 * @param int[] $ids Loaded documents.
 	 */
-	private static function prime_parents( array $ids ): void {
+	public static function prime_parents( array $ids ): void {
 		$primed = array();
 		while ( array() !== $ids ) {
 			$parents = array_filter( array_unique( array_map( 'wp_get_post_parent_id', $ids ) ) );
@@ -854,7 +854,7 @@ final class Documents {
 	 *
 	 * @param WP_Post $post Document post.
 	 */
-	private static function is_listed( WP_Post $post ): bool {
+	public static function is_listed( WP_Post $post ): bool {
 		return ( get_current_user_id() === (int) $post->post_author || current_user_can( get_post_type_object( Document::POST_TYPE )->cap->edit_others_posts ) )
 			&& current_user_can( 'read_post', $post->ID );
 	}
