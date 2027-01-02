@@ -190,6 +190,11 @@ final class FieldsController {
 				'default'     => true,
 				'description' => __( 'For a relation: whether the property pointing back can link more than one document. Defaults to true.', 'cortext' ),
 			),
+			'reverse_hidden'           => array(
+				'type'        => 'boolean',
+				'default'     => false,
+				'description' => __( 'For a relation: whether the property pointing back stays out of views and documents until somebody shows it there. Defaults to false.', 'cortext' ),
+			),
 			'rollup_relation_field_id' => array(
 				'type'        => 'integer',
 				'description' => __( 'For a rollup: ID of the relation property it reads through.', 'cortext' ),
@@ -730,6 +735,7 @@ final class FieldsController {
 			$copy_request->set_param( 'reverse_title', $reverse_title );
 			$copy_request->set_param( 'description', (string) get_post_meta( $field_id, 'description', true ) );
 			if ( $reverse_id > 0 ) {
+				$copy_request->set_param( 'reverse_hidden', Field::starts_hidden( $reverse_id ) );
 				$copy_request->set_param( 'reverse_description', (string) get_post_meta( $reverse_id, 'description', true ) );
 			}
 			return $this->create_relation( $copy_request, $collection_id, $copy_title, (string) $field_id );
@@ -1605,6 +1611,9 @@ final class FieldsController {
 		}
 		if ( '' !== $reverse_description ) {
 			$reverse_meta['description'] = $reverse_description;
+		}
+		if ( Relations::is_truthy( $request->get_param( 'reverse_hidden' ) ) ) {
+			$reverse_meta[ Field::STARTS_HIDDEN_META ] = '1';
 		}
 
 		$source_id = $this->insert_and_attach_id( $collection_id, $title, $source_meta, $insert_after_id );

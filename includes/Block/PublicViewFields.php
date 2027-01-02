@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Fields\OptionGroups;
 use Cortext\PostType\Document;
+use Cortext\PostType\Field;
 
 final class PublicViewFields {
 
@@ -74,7 +75,8 @@ final class PublicViewFields {
 		if ( 'table' === $type && count( $columns ) === 0 ) {
 			// A table with no saved columns shows the collection's own
 			// properties, the ones it starts with in the editor.
-			$columns = array_diff( array_map( static fn( int $id ): string => "field-{$id}", $field_ids ), array( $children_key ) );
+			$shown   = array_filter( $field_ids, static fn( int $id ): bool => ! Field::starts_hidden( $id ) );
+			$columns = array_diff( array_map( static fn( int $id ): string => "field-{$id}", $shown ), array( $children_key ) );
 		}
 
 		$keys    = $columns;

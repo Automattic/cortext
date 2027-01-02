@@ -61,6 +61,26 @@ describe( 'normalizeDetailLayout', () => {
 		] );
 	} );
 
+	it( 'leaves out a field that starts hidden until the layout shows it', () => {
+		const withHidden = [
+			field( 'field-10', 'Author' ),
+			{ ...field( 'field-20', 'Year' ), cortextStartsHidden: true },
+		];
+
+		expect( normalizeDetailLayout( withHidden, null ).entries ).toEqual( [
+			{ field: 'field-10', visible: true },
+			{ field: 'field-20', visible: false },
+		] );
+		expect(
+			normalizeDetailLayout( withHidden, {
+				fields: [ { field: 'field-20', visible: true } ],
+			} ).entries
+		).toEqual( [
+			{ field: 'field-20', visible: true },
+			{ field: 'field-10', visible: true },
+		] );
+	} );
+
 	it( 'appends fields missing from a saved layout as visible', () => {
 		const layout = normalizeDetailLayout( fields, {
 			fields: [ { field: 'field-20', visible: false } ],

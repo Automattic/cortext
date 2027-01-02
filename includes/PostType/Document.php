@@ -816,7 +816,7 @@ final class Document {
 	 * Returns the collection's fields in row-detail order, without the hidden
 	 * ones. Matches `normalizeDetailLayout()` in the editor: layout entries for
 	 * fields the collection no longer has are dropped, and fields the layout
-	 * doesn't list yet are appended as visible.
+	 * doesn't list yet are appended, visible unless they start hidden.
 	 *
 	 * @param int $collection_id Collection document id.
 	 * @return int[]
@@ -838,7 +838,7 @@ final class Document {
 			}
 		}
 		foreach ( $field_ids as $field_id ) {
-			if ( ! isset( $seen[ $field_id ] ) ) {
+			if ( ! isset( $seen[ $field_id ] ) && ! Field::starts_hidden( (int) $field_id ) ) {
 				$visible[] = $field_id;
 			}
 		}

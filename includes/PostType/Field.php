@@ -41,6 +41,12 @@ final class Field {
 	public const URL_FULL_ADDRESS_META = 'url_full_address';
 
 	/**
+	 * Field meta of a property that views and documents don't show until
+	 * somebody ticks it there.
+	 */
+	public const STARTS_HIDDEN_META = 'starts_hidden';
+
+	/**
 	 * What a rollup that reads the related documents' titles has instead of
 	 * a target field id: its target type, and its target in requests.
 	 */
@@ -117,6 +123,16 @@ final class Field {
 	 */
 	public static function person_is_single( int $field_id ): bool {
 		return (bool) get_post_meta( $field_id, self::PERSON_SINGLE_META, true );
+	}
+
+	/**
+	 * Whether a property stays out of views and documents until somebody
+	 * ticks it there.
+	 *
+	 * @param int $field_id Field post ID.
+	 */
+	public static function starts_hidden( int $field_id ): bool {
+		return (bool) get_post_meta( $field_id, self::STARTS_HIDDEN_META, true );
 	}
 
 	/**
@@ -978,6 +994,17 @@ final class Field {
 		register_post_meta(
 			self::POST_TYPE,
 			OptionGroups::META_KEY,
+			array(
+				'type'          => 'boolean',
+				'single'        => true,
+				'show_in_rest'  => true,
+				'auth_callback' => '__return_false',
+			)
+		);
+
+		register_post_meta(
+			self::POST_TYPE,
+			self::STARTS_HIDDEN_META,
 			array(
 				'type'          => 'boolean',
 				'single'        => true,

@@ -314,6 +314,7 @@ function mapPublicField( fieldDef ) {
 		cortextFieldType: type,
 		cortextOptionGroups:
 			type === 'select' && fieldDef.statusGroups ? STATUS_GROUPS : [],
+		cortextStartsHidden: Boolean( fieldDef.startsHidden ),
 		enableSorting: false,
 		enableGlobalSearch: isPublicSearchable( displayType ),
 		filterBy: publicFilterByForType( displayType ),

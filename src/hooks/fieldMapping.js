@@ -620,6 +620,7 @@ export function mapField( field, people = [] ) {
 		cortextDefaultConfig: defaultConfig,
 		cortextRollupInvalid: rollupInvalid,
 		cortextRecordId: field.id,
+		cortextStartsHidden: Boolean( field.meta?.starts_hidden ),
 	};
 
 	switch ( type ) {

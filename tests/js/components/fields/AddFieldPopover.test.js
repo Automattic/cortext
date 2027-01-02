@@ -388,6 +388,31 @@ describe( 'AddFieldPopover relation config', () => {
 					type: 'relation',
 					related_collection_id: 140,
 					reverse_title: 'Related Projects',
+					reverse_hidden: false,
+				} )
+			)
+		);
+	} );
+
+	it( 'starts the related property hidden when it is switched off', async () => {
+		render( <AddFieldPopover collectionId={ 5 } /> );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Relation' } ) );
+
+		const target = screen.getByRole( 'combobox', { name: 'Related to' } );
+		fireEvent.focus( target );
+		fireEvent.click(
+			await screen.findByRole( 'option', { name: 'Clients' } )
+		);
+		fireEvent.click( screen.getByLabelText( 'Add related property' ) );
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Add relation' } )
+		);
+
+		await waitFor( () =>
+			expect( run ).toHaveBeenCalledWith(
+				expect.objectContaining( {
+					related_collection_id: 12,
+					reverse_hidden: true,
 				} )
 			)
 		);
