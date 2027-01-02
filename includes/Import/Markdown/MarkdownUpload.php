@@ -456,9 +456,18 @@ final class MarkdownUpload extends Upload {
 	}
 
 	/**
+	 * Name for the collection of the files' front matter. A file that comes
+	 * alone has no name to lend it: its document has that one.
+	 */
+	public function collection_title(): string {
+		$title = $this->plan()->title;
+		return '' === $title ? __( 'Markdown files', 'cortext' ) : $title;
+	}
+
+	/**
 	 * What's coming, for the screen to show before anything is made.
 	 *
-	 * @return array{title:string,documents:int,pages:int,collections:int,files:int,properties:string[],remote_images:int,unreadable:array<int,array{path:string,why:string}>,skipped:array<int,array{path:string,why:string}>}
+	 * @return array{title:string,documents:int,pages:int,collections:int,files:int,properties:string[],with_properties:int,collection:string,remote_images:int,unreadable:array<int,array{path:string,why:string}>,skipped:array<int,array{path:string,why:string}>}
 	 */
 	public function summary(): array {
 		$plan       = $this->plan();
@@ -485,11 +494,13 @@ final class MarkdownUpload extends Upload {
 			);
 		}
 		return array( 'title' => $plan->title ) + $kinds + array(
-			'files'         => count( $plan->files ),
-			'properties'    => array_column( $this->properties(), 'name' ),
-			'remote_images' => (int) array_sum( array_column( $looks, 'remote' ) ),
-			'unreadable'    => $unreadable,
-			'skipped'       => $skipped,
+			'files'           => count( $plan->files ),
+			'properties'      => array_column( $this->properties(), 'name' ),
+			'with_properties' => count( array_filter( array_column( $looks, 'own' ) ) ),
+			'collection'      => $this->collection_title(),
+			'remote_images'   => (int) array_sum( array_column( $looks, 'remote' ) ),
+			'unreadable'      => $unreadable,
+			'skipped'         => $skipped,
 		);
 	}
 

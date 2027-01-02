@@ -9,7 +9,8 @@
  * - `match` finds what an earlier import of the same files brought in.
  * - `create` makes every document, private and empty, so links have
  *   somewhere to point.
- * - `properties` makes the collection for the files' front matter.
+ * - `properties` makes the collection for the files' front matter, if
+ *   whoever imports wants it.
  * - `write` copies the files each document uses, then saves its text and
  *   properties.
  * - `members` puts documents in the collections that list them.
@@ -18,6 +19,10 @@
  * mark until it's whole. What takes a request down with it twice is left
  * out and reported, so one file can't stop the rest. Edits made in Cortext
  * are never overwritten.
+ *
+ * A document whose front matter was left out says so, and importing its
+ * file again can add it then. What came in with its front matter keeps it,
+ * whatever a later import says.
  *
  * @package Cortext
  */
@@ -55,6 +60,12 @@ final class Importer {
 	/** Post meta a document has until it's whole: the import, and `:text` once its text is in. */
 	public const META_PENDING = '_cortext_markdown_pending';
 
+	/**
+	 * Post meta a document has while its front matter is left out: `1`, or
+	 * the import that's adding it.
+	 */
+	public const META_LEFT_OUT = '_cortext_markdown_left_out';
+
 	/** Documents looked up at once. */
 	private const BATCH = 100;
 
@@ -72,6 +83,7 @@ final class Importer {
 	/** What the import knows about a document. */
 	private const IS_NEW   = 'new';
 	private const IS_WHOLE = 'whole';
+	private const IS_BARE  = 'bare';
 	private const IS_OUT   = 'out';
 
 	/** Works as the answer of a step that ran out of time. */
@@ -120,24 +132,28 @@ final class Importer {
 	/**
 	 * Picks up an import where it was, or starts it.
 	 *
-	 * @param MarkdownUpload $upload Files, already unpacked and read.
+	 * @param MarkdownUpload $upload          Files, already unpacked and read.
+	 * @param bool           $with_properties Whether their front matter comes in too. One that was started
+	 *                                        goes on with what it started with.
 	 */
-	public function __construct( private MarkdownUpload $upload ) {
+	public function __construct( private MarkdownUpload $upload, bool $with_properties = true ) {
 		$this->plan     = $upload->plan();
 		$this->looks    = $upload->looks();
 		$this->progress = $upload->progress() ?? array(
 			// The plan goes with the files, and this is asked for after.
-			'title'      => $this->plan->title,
-			'phase'      => self::PHASES[0],
-			'at'         => 0,
-			'total'      => count( $this->plan->nodes ),
-			'tries'      => array(),
-			'root'       => -1,
-			'collection' => 0,
-			'created'    => 0,
-			'already'    => 0,
-			'lost'       => 0,
-			'report'     => array(),
+			'title'           => $this->plan->title,
+			'phase'           => self::PHASES[0],
+			'at'              => 0,
+			'total'           => count( $this->plan->nodes ),
+			'tries'           => array(),
+			'root'            => -1,
+			'with_properties' => $with_properties,
+			'collection'      => 0,
+			'created'         => 0,
+			'already'         => 0,
+			'others'          => 0,
+			'lost'            => 0,
+			'report'          => array(),
 		);
 		$this->report   = new Report( $this->progress['report'] );
 		foreach ( $upload->notes( self::MADE ) as list( $node, $id, $state ) ) {
@@ -229,8 +245,9 @@ final class Importer {
 	 * someone who can edit them.
 	 *
 	 * @param string[] $sources Sources.
-	 * @return array<int,array{source:string,id:int,root:int,pending:string}> `root` is -1 when a request died
-	 *                                                                         while making it.
+	 * @return array<int,array{source:string,id:int,root:int,pending:string,is_bare:bool}> `root` is -1 when a
+	 *                                                                                      request died while
+	 *                                                                                      making it.
 	 */
 	private static function documents_from( array $sources ): array {
 		$posts = get_posts(
@@ -257,6 +274,7 @@ final class Importer {
 					'id'      => $post->ID,
 					'root'    => metadata_exists( 'post', $post->ID, self::META_ROOT ) ? (int) get_post_meta( $post->ID, self::META_ROOT, true ) : -1,
 					'pending' => (string) get_post_meta( $post->ID, self::META_PENDING, true ),
+					'is_bare' => metadata_exists( 'post', $post->ID, self::META_LEFT_OUT ),
 				);
 			}
 		}
@@ -277,7 +295,7 @@ final class Importer {
 			$sources[ $this->source( $i ) ] = $i;
 		}
 		foreach ( self::documents_from( array_keys( $sources ) ) as $found ) {
-			$this->upload->note( self::FOUND, array( $sources[ $found['source'] ], $found['id'], $found['root'], $found['pending'] ) );
+			$this->upload->note( self::FOUND, array( $sources[ $found['source'] ], $found['id'], $found['root'], $found['pending'], $found['is_bare'] ) );
 		}
 		if ( $from + self::BATCH < $count ) {
 			return false;
@@ -307,13 +325,16 @@ final class Importer {
 		}
 		uasort( $roots, static fn( array $a, array $b ): int => count( $b ) <=> count( $a ) );
 		$this->progress['root'] = (int) array_key_first( $roots );
-		foreach ( $found as list( $index, $id, $root, $pending ) ) {
+		foreach ( $found as list( $index, $id, $root, $pending, $is_bare ) ) {
 			if ( $root !== $this->progress['root'] || isset( $this->made[ $index ] ) ) {
 				continue;
 			}
-			$this->note_made( $index, $id, '' === $pending ? self::IS_WHOLE : self::IS_NEW );
+			$this->note_made( $index, $id, '' !== $pending ? self::IS_NEW : ( $is_bare ? self::IS_BARE : self::IS_WHOLE ) );
 			// One left halfway comes in now, so it counts as made.
 			++$this->progress[ '' === $pending ? 'already' : 'created' ];
+			if ( '' === $pending && get_current_user_id() !== (int) get_post_field( 'post_author', $id ) ) {
+				++$this->progress['others'];
+			}
 		}
 		return true;
 	}
@@ -479,16 +500,16 @@ final class Importer {
 
 	/**
 	 * Makes the collection for the front matter no collection has a place
-	 * for, then its properties one by one.
+	 * for, named after the files, then its properties one by one.
 	 *
 	 * @return bool True once they're all made.
 	 */
 	private function make_properties(): bool {
 		$is_needed = false;
 		foreach ( $this->made as $index => list( , $state ) ) {
-			$is_needed = $is_needed || ( self::IS_NEW === $state && ! empty( $this->looks[ $index ]['own'] ) );
+			$is_needed = $is_needed || ( in_array( $state, array( self::IS_NEW, self::IS_BARE ), true ) && ! empty( $this->looks[ $index ]['own'] ) );
 		}
-		$properties = $is_needed ? $this->upload->properties() : array();
+		$properties = $is_needed && $this->progress['with_properties'] ? $this->upload->properties() : array();
 		if ( array() === $properties ) {
 			return true;
 		}
@@ -500,7 +521,7 @@ final class Importer {
 				$this->progress['collection'] = $found['id'];
 			}
 			if ( 0 === $this->progress['collection'] ) {
-				$id = $this->begin( 'properties' ) ? $this->make( $source, __( 'Documents with properties', 'cortext' ), $root, $root, false ) : new WP_Error( Report::CAUSE_SAVE_ERROR );
+				$id = $this->begin( 'properties' ) ? $this->make( $source, $this->upload->collection_title(), $root, $root, false ) : new WP_Error( Report::CAUSE_SAVE_ERROR );
 				if ( is_wp_error( $id ) ) {
 					// Each document says which of its properties are missing.
 					return true;
@@ -555,7 +576,8 @@ final class Importer {
 		list( $id, $state ) = $this->made[ $index ] ?? array( 0, self::IS_OUT );
 
 		$is_list = $node['collection'] && $id > 0 && '' === $this->looks[ $index ]['why'];
-		if ( self::IS_NEW !== $state && ! $is_list ) {
+		$is_late = self::IS_BARE === $state && $this->progress['with_properties'];
+		if ( self::IS_NEW !== $state && ! $is_list && ! $is_late ) {
 			return false;
 		}
 		$file = (string) $this->upload->path( $node['path'] );
@@ -567,11 +589,15 @@ final class Importer {
 		if ( $node['collection'] ) {
 			$body = $this->without_members( $index, $body );
 		}
-		if ( self::IS_NEW !== $state ) {
+		if ( self::IS_NEW !== $state && ! $is_late ) {
 			return false;
 		}
 		if ( ! self::is_live( $id ) ) {
 			// Someone deleted it while the import ran: they don't want it.
+			return false;
+		}
+		if ( $is_late ) {
+			$this->add_left_out( $index, $id, $data );
 			return false;
 		}
 
@@ -742,7 +768,13 @@ final class Importer {
 			}
 		}
 
-		$dropped = array_merge( $dropped, $this->fill_properties( $id, $data ) );
+		$dropped = array_merge( $dropped, $this->fill_traits( $id, $data ) );
+		if ( $this->progress['with_properties'] ) {
+			$dropped = array_merge( $dropped, $this->fill_properties( $id, $data ) );
+			delete_post_meta( $id, self::META_LEFT_OUT );
+		} elseif ( $this->looks[ $index ]['own'] ) {
+			update_post_meta( $id, self::META_LEFT_OUT, '1' );
+		}
 		if ( $node['collection'] && $this->has_members( $index ) ) {
 			$made = FileReading::save( $id, array( 'cortext_collection' => true ) );
 			if ( is_wp_error( $made ) ) {
@@ -764,51 +796,95 @@ final class Importer {
 	}
 
 	/**
-	 * Saves a file's properties: those of the collections it names, and the
-	 * rest in the collection made for them.
+	 * Adds the front matter an earlier import left out, and nothing else: a
+	 * property someone filled in since stays as it is.
+	 *
+	 * @param int                 $index Node.
+	 * @param int                 $id    Document ID.
+	 * @param array<string,mixed> $data  Front matter entries.
+	 */
+	private function add_left_out( int $index, int $id, array $data ): void {
+		if ( ! $this->begin( 'write:' . $index ) ) {
+			foreach ( array_keys( EntryTypes::properties_in( MarkdownUpload::own_entries( $data ) ) ) as $name ) {
+				$this->report->add( Report::PROPERTY_NOT_IMPORTED, 'property', $id, 1, (string) $name );
+			}
+			return;
+		}
+		// What a request that died left there is this import's, not someone's.
+		$is_started = $this->upload->id() === get_post_meta( $id, self::META_LEFT_OUT, true );
+		update_post_meta( $id, self::META_LEFT_OUT, $this->upload->id() );
+		$dropped = FileReading::with_clean_html( fn(): array => $this->fill_properties( $id, $data, ! $is_started ) );
+		if ( in_array( (int) $this->progress['collection'], ( new Documents() )->membership_ids( $id ), true ) ) {
+			delete_post_meta( $id, self::META_LEFT_OUT );
+			$this->note_made( $index, $id, self::IS_WHOLE );
+		}
+		foreach ( array_unique( $dropped ) as $name ) {
+			$this->report->add( Report::PROPERTY_NOT_IMPORTED, 'property', $id, 1, $name );
+		}
+	}
+
+	/**
+	 * Puts a document in the collections its file names, with their
+	 * properties.
 	 *
 	 * @param int                 $id   Document ID.
 	 * @param array<string,mixed> $data Front matter entries.
 	 * @return string[] Entries that couldn't be.
 	 */
-	private function fill_properties( int $id, array $data ): array {
-		$properties = new Properties();
-		$sets       = array();
-		$dropped    = array();
-		if ( ! empty( $data[ Properties::TRAITS ] ) ) {
-			$names = (array) $data[ Properties::TRAITS ];
-			$sets  = array( $properties->resolve( array( Properties::TRAITS => array_values( array_filter( $names, 'is_string' ) ) ) + $data, FileReading::RESERVED ) );
+	private function fill_traits( int $id, array $data ): array {
+		if ( empty( $data[ Properties::TRAITS ] ) ) {
+			return array();
 		}
+		$names = array_values( array_filter( (array) $data[ Properties::TRAITS ], 'is_string' ) );
+		return self::save_set( $id, ( new Properties() )->resolve( array( Properties::TRAITS => $names ) + $data, FileReading::RESERVED ) );
+	}
 
+	/**
+	 * Saves the rest of a file's properties, in the collection made for
+	 * them.
+	 *
+	 * @param int                 $id         Document ID.
+	 * @param array<string,mixed> $data       Front matter entries.
+	 * @param bool                $only_empty Whether to leave alone the properties that have a value.
+	 * @return string[] Entries that couldn't be.
+	 */
+	private function fill_properties( int $id, array $data, bool $only_empty = false ): array {
 		$own        = EntryTypes::properties_in( MarkdownUpload::own_entries( $data ) );
 		$collection = (int) $this->progress['collection'];
-		if ( array() !== $own && Document::is_collection( $collection ) ) {
-			$fields = array();
-			foreach ( Document::collection_field_ids( $collection ) as $field ) {
-				$fields[ Names::title( $field ) ] = (string) get_post_meta( $field, 'type', true );
-			}
-			$dropped = array_keys( array_diff_key( $own, $fields ) );
-			$own     = array_intersect_key( $own, $fields );
-			foreach ( $own as $name => $value ) {
-				$own[ $name ] = EntryTypes::value( $value, $fields[ $name ] );
-			}
-			if ( array() !== $own ) {
-				$sets[] = $properties->resolve( array( Properties::TRAITS => array( Names::of( $collection ) ) ) + $own, EntryTypes::UNDERSTOOD );
-			}
-		} else {
-			$dropped = array_keys( $own );
+		if ( array() === $own || ! Document::is_collection( $collection ) ) {
+			return array_map( 'strval', array_keys( $own ) );
 		}
+		$fields = array();
+		foreach ( Document::collection_field_ids( $collection ) as $field ) {
+			$fields[ Names::title( $field ) ] = (string) get_post_meta( $field, 'type', true );
+		}
+		$dropped = array_keys( array_diff_key( $own, $fields ) );
+		$own     = array_intersect_key( $own, $fields );
+		foreach ( $own as $name => $value ) {
+			$own[ $name ] = EntryTypes::value( $value, $fields[ $name ] );
+		}
+		if ( array() !== $own ) {
+			$set = ( new Properties() )->resolve( array( Properties::TRAITS => array( Names::of( $collection ) ) ) + $own, EntryTypes::UNDERSTOOD );
+			if ( $only_empty ) {
+				$set['meta'] = array_filter( $set['meta'], static fn( $key ): bool => ! metadata_exists( 'post', $id, (string) $key ), ARRAY_FILTER_USE_KEY );
+			}
+			$dropped = array_merge( $dropped, self::save_set( $id, $set ) );
+		}
+		return array_map( 'strval', $dropped );
+	}
 
-		foreach ( $sets as $set ) {
-			$dropped = array_merge( $dropped, $set['unresolved'] );
-			$saved   = FileReading::save( $id, array(), $set['collections'] );
-			if ( is_wp_error( $saved ) ) {
-				$dropped[] = Properties::TRAITS;
-				continue;
-			}
-			if ( array() === $set['meta'] || true === FileReading::save( $id, array( 'meta' => $set['meta'] ) ) ) {
-				continue;
-			}
+	/**
+	 * Saves collections and property values in a document.
+	 *
+	 * @param int   $id  Document ID.
+	 * @param array $set What `Properties::resolve()` gives.
+	 * @return string[] What couldn't be.
+	 */
+	private static function save_set( int $id, array $set ): array {
+		$dropped = $set['unresolved'];
+		if ( is_wp_error( FileReading::save( $id, array(), $set['collections'] ) ) ) {
+			$dropped[] = Properties::TRAITS;
+		} elseif ( array() !== $set['meta'] && is_wp_error( FileReading::save( $id, array( 'meta' => $set['meta'] ) ) ) ) {
 			// One value the site won't take shouldn't cost the others.
 			foreach ( $set['meta'] as $key => $value ) {
 				if ( is_wp_error( FileReading::save( $id, array( 'meta' => array( $key => $value ) ) ) ) ) {
@@ -844,6 +920,7 @@ final class Importer {
 		delete_post_meta( $id, self::META_SOURCE );
 		delete_post_meta( $id, self::META_ROOT );
 		delete_post_meta( $id, self::META_PENDING );
+		delete_post_meta( $id, self::META_LEFT_OUT );
 	}
 
 	/**
@@ -962,7 +1039,8 @@ final class Importer {
 				}
 			}
 		}
-		$this->progress['report'] = $this->report->to_array();
+		$this->progress['report']     = $this->report->to_array();
+		$this->progress['properties'] = $this->count_properties();
 		if ( '' === $this->plan->title ) {
 			// One file has no page around it: the import is its document.
 			$this->progress['root'] = $this->made[0][0] ?? 0;
@@ -970,6 +1048,34 @@ final class Importer {
 		self::store( $this->upload->id(), $this->progress, 'done', '' );
 		$this->upload->finish( $this->progress );
 		return $this->progress;
+	}
+
+	/**
+	 * What became of the files' front matter.
+	 *
+	 * @return array{names:string[],left_out:int,kept:int,added:int} Documents without it, ones that had it from
+	 *                                                               before in an import that leaves it out, and
+	 *                                                               ones that got what was left out before.
+	 */
+	private function count_properties(): array {
+		$counts = array( 'left_out' => 0, 'kept' => 0, 'added' => 0 ); // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+		$states = array();
+		foreach ( $this->upload->notes( self::MADE ) as list( $index, , $state ) ) {
+			if ( ! empty( $this->looks[ $index ]['own'] ) ) {
+				$states[ $index ][] = $state;
+			}
+		}
+		foreach ( $states as $known ) {
+			$is_whole = self::IS_WHOLE === end( $known );
+			if ( $this->progress['with_properties'] ) {
+				$counts['added'] += (int) ( self::IS_BARE === $known[0] && $is_whole );
+			} elseif ( self::IS_WHOLE === $known[0] ) {
+				++$counts['kept'];
+			} elseif ( $is_whole || self::IS_BARE === $known[0] ) {
+				++$counts['left_out'];
+			}
+		}
+		return array( 'names' => array_column( $this->upload->properties(), 'name' ) ) + $counts;
 	}
 
 	/**
@@ -1013,7 +1119,7 @@ final class Importer {
 				'processed'   => (int) $progress['created'],
 				'updating'    => $progress['already'] > 0,
 				'created'     => (int) $progress['created'],
-				'updated'     => 0,
+				'updated'     => (int) ( $progress['properties']['added'] ?? 0 ),
 				'trashed'     => 0,
 				'left'        => 0,
 				'skipped'     => (array) $progress['report'],

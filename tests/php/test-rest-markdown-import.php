@@ -120,20 +120,22 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 		$this->assertSame( 'ready', $ready['status'] );
 		$this->assertSame(
 			array(
-				'title'         => 'Export',
-				'documents'     => 3,
-				'pages'         => 1,
-				'collections'   => 0,
-				'files'         => 1,
-				'properties'    => array( 'tags' ),
-				'remote_images' => 1,
-				'unreadable'    => array(
+				'title'           => 'Export',
+				'documents'       => 3,
+				'pages'           => 1,
+				'collections'     => 0,
+				'files'           => 1,
+				'properties'      => array( 'tags' ),
+				'with_properties' => 1,
+				'collection'      => 'Export',
+				'remote_images'   => 1,
+				'unreadable'      => array(
 					array(
 						'path' => 'Vault/Broken.md',
 						'why'  => 'not_text',
 					),
 				),
-				'skipped'       => array(),
+				'skipped'         => array(),
 			),
 			$ready['summary']
 		);
@@ -148,9 +150,9 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 		$this->assertSame(
 			array(
 				'Export' => array(
-					'Documents with properties' => array(),
-					'Recipes'                   => array( 'Bread' => array() ),
-					'Trips'                     => array( 'Lisbon' => array() ),
+					'Properties' => array(),
+					'Recipes'    => array( 'Bread' => array() ),
+					'Trips'      => array( 'Lisbon' => array() ),
 				),
 			),
 			$this->tree()
@@ -170,8 +172,8 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 		$this->assertSame( '2024-05-06 07:08:09', get_post( $lisbon )->post_date_gmt );
 		$this->assertStringContainsString( '🧳', (string) get_post_meta( $lisbon, DocumentIdentity::META_KEY, true ) );
 
-		$collection = $this->document( 'Documents with properties' );
-		$this->assertTrue( Document::is_collection( $collection ) );
+		$collection = $this->document( 'Properties' );
+		$this->assertSame( 'Export', get_post( $collection )->post_title );
 		$this->assertSame( array( $collection ), ( new Documents() )->membership_ids( $lisbon ) );
 		$this->assertSame( array( $collection ), ( new Documents() )->membership_ids( $this->document( 'Bread' ) ) );
 		$this->assertSame( array( 'reading', 'travel' ), $this->property( $lisbon, $collection, 'tags' ) );
@@ -206,7 +208,7 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 		);
 
 		$book       = $this->document( 'Hobbit' );
-		$collection = $this->document( 'Documents with properties' );
+		$collection = $this->document( 'Properties' );
 		$this->assertSame( array( 'Tolkien' ), $this->property( $book, $collection, 'author' ) );
 		$this->assertSame( '1937', (string) $this->property( $book, $collection, 'published' )[0] );
 		$this->assertSame( array( 'There and back' ), $this->property( $book, $collection, 'aliases' ) );
@@ -272,6 +274,67 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 		$this->assertSame( get_post( $before['Bread'] )->post_parent, get_post( $this->document( 'Soup' ) )->post_parent );
 	}
 
+	/**
+	 * Something in common isn't the same export.
+	 *
+	 * @dataProvider data_in_common
+	 * @param string $text Text of the file that's in both.
+	 */
+	public function test_an_import_with_little_in_common_with_another_stands_alone( string $text ): void {
+		$this->import( array( 'Untitled.md' => $text, 'Recipes/Soup.md' => 'Water' ) ); // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+		$before = $this->ids();
+
+		$other = $this->import( array( 'Untitled.md' => $text, 'Plans.md' => 'Plans', 'Team.md' => 'Team' ) ); // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+
+		$this->assertSame( 3, $other['progress']['created'] );
+		$this->assertSame( 0, $other['progress']['already'] );
+		$this->assertSame( array(), array_diff( $before, $this->ids() ) );
+		$this->assertSame( array( 'Plans' => array(), 'Team' => array(), 'Untitled' => array() ), $this->tree( get_post( $this->document( 'Plans' ) )->post_parent ) ); // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+	}
+
+	public function data_in_common(): array {
+		return array(
+			'an empty file' => array( '' ),
+			'blank lines'   => array( "\n\n" ),
+			'a license'     => array( 'Do what you want with this.' ),
+		);
+	}
+
+	public function test_empty_files_do_not_count_as_something_in_common(): void {
+		$empty = array( 'A.md' => '', 'B.md' => '', 'C.md' => '' ); // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+		$this->import( $empty + array( 'Soup.md' => 'Water' ) ); // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+
+		$this->assertSame( 4, $this->import( $empty + array( 'Plans.md' => 'Plans' ) )['progress']['created'] ); // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+		$this->start_over();
+		$this->import( $empty );
+		$this->assertSame( 3, $this->import( $empty )['progress']['already'], 'With nothing else to go by, they do.' );
+	}
+
+	public function test_documents_someone_cannot_edit_are_not_theirs_to_reuse(): void {
+		$this->import( $this->vault() );
+		$idea = array( 'Idea.md' => 'Hello' );
+		$this->run_import( $this->upload_loose( $idea )['id'] );
+		$before = $this->ids();
+		wp_set_current_user( $this->create_user( 'author' ) );
+
+		$theirs = $this->import( $this->vault(), false )['progress'];
+
+		$this->assertSame( array( 4, 0, false ), array( $theirs['created'], $theirs['already'], $theirs['by_others'] ) );
+		$alone = $this->run_import( $this->upload_loose( $idea )['id'] )['progress'];
+		$this->assertSame( array( 1, 0 ), array( $alone['created'], $alone['already'] ), 'Nor one without a page that holds it.' );
+		$this->assertSame( array(), array_diff( $before, $this->ids() ) );
+	}
+
+	public function test_says_when_someone_else_imported_everything_before(): void {
+		$this->import( $this->vault() );
+		$this->assertFalse( $this->import( $this->vault() )['progress']['by_others'] );
+		wp_set_current_user( $this->create_user( 'editor' ) );
+
+		$again = $this->import( $this->vault() )['progress'];
+
+		$this->assertSame( array( 0, 4, true ), array( $again['created'], $again['already'], $again['by_others'] ) );
+	}
+
 	public function test_a_page_in_the_trash_is_not_used_again(): void {
 		$this->import( $this->vault() );
 		$first = $this->ids();
@@ -290,12 +353,35 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 	 * end up with the same documents: none missing, none twice.
 	 */
 	public function test_a_request_that_dies_anywhere_loses_and_repeats_nothing(): void {
+		$this->assertGreaterThan( 50, $this->die_everywhere( static function (): void {} ) );
+	}
+
+	public function test_a_request_that_dies_while_adding_what_was_left_out_loses_nothing(): void {
+		$deaths = $this->die_everywhere(
+			function (): void {
+				$this->import( $this->vault(), false );
+			}
+		);
+		$this->assertGreaterThan( 10, $deaths );
+	}
+
+	/**
+	 * Imports the vault with a request that dies at every step it can, and
+	 * checks that the next one ends up with what an import with no trouble
+	 * makes.
+	 *
+	 * @param callable $prepare Leaves the site as it is before the import.
+	 * @return int Times it died.
+	 */
+	private function die_everywhere( callable $prepare ): int {
+		$prepare();
 		$this->import( $this->vault() );
 		$whole = $this->snapshot();
 		$hooks = array( 'wp_insert_post', 'updated_option', 'add_attachment', 'added_post_meta', 'updated_post_meta', 'deleted_post_meta', 'set_object_terms' );
 
 		for ( $at = 1; $at < 2000; $at++ ) {
 			$this->start_over();
+			$prepare();
 			$upload = $this->upload( $this->vault() );
 			$left   = $at;
 			$die    = static function () use ( &$left ): void {
@@ -319,7 +405,7 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 				break;
 			}
 			// Every request starts by registering the properties there are.
-			foreach ( Document::collection_field_ids( $this->document( 'Documents with properties' ) ) as $field ) {
+			foreach ( Document::collection_field_ids( $this->document( 'Properties' ) ) as $field ) {
 				Document::register_meta_of_field( $field );
 			}
 			$done = $this->run_import( $upload['id'] );
@@ -327,7 +413,132 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 			$this->assertSame( $whole, $this->snapshot(), "Died at $at" );
 			$this->assertLeftNothingBehind( $done['id'] );
 		}
-		$this->assertGreaterThan( 50, $at );
+		return $at - 1;
+	}
+
+	public function test_what_the_files_say_at_their_top_can_be_left_out(): void {
+		$done = $this->import( $this->vault(), false );
+
+		$this->assertSame(
+			array(
+				'Export' => array(
+					'Recipes' => array( 'Bread' => array() ),
+					'Trips'   => array( 'Lisbon' => array() ),
+				),
+			),
+			$this->tree()
+		);
+		$lisbon = $this->document( 'Lisbon' );
+		$this->assertSame( array(), ( new Documents() )->membership_ids( $lisbon ) );
+		$this->assertStringContainsString( '🧳', (string) get_post_meta( $lisbon, DocumentIdentity::META_KEY, true ), 'What isn’t a property still comes in.' );
+		$this->assertSame(
+			array(
+				'names'    => array( 'tags', 'stars' ),
+				'left_out' => 2,
+				'kept'     => 0,
+				'added'    => 0,
+			),
+			$done['progress']['properties']
+		);
+		$this->assertArrayNotHasKey( Report::PROPERTY_NOT_IMPORTED, $this->report() );
+	}
+
+	public function test_collections_come_in_without_the_properties(): void {
+		$books = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_title'  => 'Club',
+				'post_status' => 'private',
+			)
+		);
+		$field = (int) wp_insert_post(
+			array(
+				'post_type'   => Field::POST_TYPE,
+				'post_title'  => 'Author',
+				'post_status' => 'private',
+			)
+		);
+		update_post_meta( $field, 'type', 'text' );
+		add_post_meta( $books, 'cortext_fields', (string) $field );
+
+		$this->import(
+			array(
+				'notes/Idea.md'        => "---\ntags: [x]\n---\nHello",
+				'notes/Read.md'        => "---\ntraits: [Club]\n---\nHello",
+				'collections/Ideas.md' => "# Ideas\n\n- [Idea](../notes/Idea.md)\n",
+				'export-report.md'     => 'Exported 2 notes',
+			),
+			false
+		);
+
+		$this->assertSame( array( $this->document( 'Ideas' ) ), ( new Documents() )->membership_ids( $this->document( 'Idea' ) ) );
+		$this->assertSame( array( $books ), ( new Documents() )->membership_ids( $this->document( 'Read' ) ) );
+	}
+
+	public function test_importing_again_adds_what_was_left_out_and_keeps_edits(): void {
+		$this->import( $this->vault(), false );
+		$before = $this->ids();
+		$lisbon = $this->document( 'Lisbon' );
+		wp_update_post(
+			array(
+				'ID'           => $lisbon,
+				'post_title'   => 'Lisboa',
+				'post_content' => '<!-- wp:paragraph --><p>Mine</p><!-- /wp:paragraph -->',
+			)
+		);
+
+		$again = $this->import( $this->vault() );
+
+		$this->assertSame( 0, $again['progress']['created'] );
+		$this->assertSame( 2, $again['progress']['properties']['added'] );
+		$this->assertCount( count( $before ) + 1, $this->ids(), 'Only the collection is new.' );
+		$this->assertSame( 'Lisboa', get_post( $lisbon )->post_title );
+		$this->assertStringContainsString( 'Mine', $this->content( $lisbon ) );
+		$this->assertSame( array( 'reading', 'travel' ), $this->property( $lisbon, $this->document( 'Properties' ), 'tags' ) );
+		$this->assertLeftNothingBehind( $again['id'] );
+
+		// What someone does with them after that is theirs.
+		$collection = $this->document( 'Properties' );
+		foreach ( Document::collection_field_ids( $collection ) as $field ) {
+			delete_post_meta( $lisbon, 'field-' . $field );
+		}
+		$third = $this->import( $this->vault() );
+		$this->assertSame( 0, $third['progress']['properties']['added'] );
+		$this->assertSame( array(), $this->property( $lisbon, $collection, 'tags' ) );
+	}
+
+	public function test_what_came_in_with_properties_keeps_them(): void {
+		$this->import( $this->vault() );
+		$before = $this->snapshot();
+		$files  = $this->vault();
+		$again  = $this->import( $files, false );
+		$this->assertSame( $before, $this->snapshot() );
+		$this->assertSame( 2, $again['progress']['properties']['kept'] );
+		$this->assertSame( 0, $again['progress']['properties']['left_out'] );
+
+		$files['Recipes/Soup.md'] = "---\ntags: [food]\n---\nWater";
+		$mixed                    = $this->import( $files, false );
+		$this->assertSame( 2, $mixed['progress']['properties']['kept'] );
+		$this->assertSame( 1, $mixed['progress']['properties']['left_out'] );
+		$this->assertSame( array(), ( new Documents() )->membership_ids( $this->document( 'Soup' ) ) );
+	}
+
+	public function test_an_import_goes_on_with_the_choice_it_started_with(): void {
+		$this->seconds = 0;
+		$upload        = $this->upload( $this->vault() );
+		$this->request( 'POST', '/' . $upload['id'] . '/import', array( 'properties' => false ) );
+
+		$done = $this->run_import( $upload['id'] );
+
+		$this->assertSame( 2, $done['progress']['properties']['left_out'] );
+		$this->assertSame( 0, $this->document( 'Properties' ) );
+	}
+
+	public function test_loose_files_name_their_collection_too(): void {
+		$one = $this->upload_loose( array( 'Idea.md' => "---\ntags: [x]\n---\nHello" ) );
+		$this->assertSame( 'Markdown files', $one['summary']['collection'] );
+		$this->run_import( $one['id'] );
+		$this->assertSame( array( $this->document( 'Markdown files' ) ), ( new Documents() )->membership_ids( $this->document( 'Idea' ) ) );
 	}
 
 	public function test_a_file_that_always_ends_the_request_is_left_out_and_reported(): void {
@@ -908,13 +1119,13 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 		return $response;
 	}
 
-	private function import( array $files ): array {
-		return $this->run_import( $this->upload( $files )['id'] );
+	private function import( array $files, bool $with_properties = true ): array {
+		return $this->run_import( $this->upload( $files )['id'], $with_properties );
 	}
 
-	private function run_import( string $id ): array {
+	private function run_import( string $id, bool $with_properties = true ): array {
 		for ( $i = 0; $i < 500; $i++ ) {
-			$response = $this->request( 'POST', '/' . $id . '/import' );
+			$response = $this->request( 'POST', '/' . $id . '/import', array( 'properties' => $with_properties ) );
 			$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
 			if ( 'done' === $response->get_data()['status'] ) {
 				break;
@@ -951,13 +1162,27 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 	}
 
 	/**
+	 * A document's title. The collection for the properties goes by the
+	 * same one as the page it's in, so here it's `Properties`.
+	 *
+	 * @param object $post Document.
+	 */
+	private function title_of( object $post ): string {
+		$parent = get_post( (int) $post->post_parent );
+		$is_own = $parent && $parent->ID !== $post->ID && $parent->post_title === $post->post_title && Document::is_collection( (int) $post->ID );
+		return $is_own ? 'Properties' : $post->post_title;
+	}
+
+	/**
 	 * Document IDs by title; the last one, when a title repeats, and the
 	 * others by their number.
 	 */
 	private function ids(): array {
 		$ids = array();
 		foreach ( $this->documents() as $id => $post ) {
-			$ids[ isset( $ids[ $post->post_title ] ) ? $post->post_title . ' ' . $id : $post->post_title ] = $id;
+			$title = $this->title_of( $post );
+
+			$ids[ isset( $ids[ $title ] ) ? $title . ' ' . $id : $title ] = $id;
 		}
 		return $ids;
 	}
@@ -974,7 +1199,7 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 		$tree = array();
 		foreach ( $this->documents() as $id => $post ) {
 			if ( (int) $post->post_parent === $parent_id ) {
-				$tree[ $post->post_title ] = $this->tree( $id );
+				$tree[ $this->title_of( $post ) ] = $this->tree( $id );
 			}
 		}
 		ksort( $tree );
@@ -1021,8 +1246,8 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 				'text'   => $text,
 				'date'   => 'Lisbon' === $title ? get_post( $id )->post_date_gmt : '',
 				'member' => array_map( static fn( int $one ): string => $names[ $one ] ?? '?', ( new Documents() )->membership_ids( $id ) ),
-				'tags'   => $this->property( $id, $this->document( 'Documents with properties' ), 'tags' ),
-				'stars'  => $this->property( $id, $this->document( 'Documents with properties' ), 'stars' ),
+				'tags'   => $this->property( $id, $this->document( 'Properties' ), 'tags' ),
+				'stars'  => $this->property( $id, $this->document( 'Properties' ), 'stars' ),
 			);
 		}
 		ksort( $all );

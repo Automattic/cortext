@@ -189,17 +189,26 @@ export async function uploadMarkdown( files, onProgress, isStopped ) {
  * Makes the documents. What was made stays when it stops halfway, and
  * calling it again goes on from there.
  *
- * @param {string}   id         Import id.
- * @param {Function} onProgress Called with the server's progress after each
- *                              request.
- * @param {Function} isStopped  Whether to stop before the next request.
+ * @param {string}   id             Import id.
+ * @param {boolean}  withProperties Whether what the files say at their top
+ *                                  comes in too. One that goes on keeps what
+ *                                  it started with.
+ * @param {Function} onProgress     Called with the server's progress after
+ *                                  each request.
+ * @param {Function} isStopped      Whether to stop before the next request.
  */
-export async function runMarkdownImport( id, onProgress, isStopped ) {
+export async function runMarkdownImport(
+	id,
+	withProperties,
+	onProgress,
+	isStopped
+) {
 	while ( ! isStopped() ) {
 		const { status, progress } = await retrying( () =>
 			apiFetch( {
 				path: `${ IMPORTS_PATH }/${ id }/import`,
 				method: 'POST',
+				data: { properties: withProperties },
 			} )
 		);
 		onProgress( progress );

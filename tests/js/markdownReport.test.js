@@ -8,6 +8,8 @@ import {
 	fileWhy,
 	markdownCauses,
 	markdownDetail,
+	propertiesChoice,
+	propertiesOutcome,
 } from '../../src/components/markdownReport';
 
 const texts = ( ...args ) =>
@@ -62,7 +64,38 @@ describe( 'markdownReport', () => {
 	} );
 
 	it( 'says what importing again added', () => {
-		expect( againSummary( { created: 0 } ) ).toMatch( 'Nothing new' );
+		expect( againSummary( { created: 0 } ) ).toBe(
+			'Nothing new: everything was already here.'
+		);
+		expect( againSummary( { created: 0 }, true ) ).toBe(
+			'Nothing new: someone else already imported these documents.'
+		);
 		expect( againSummary( { created: 2 } ) ).toMatch( '2 new documents' );
+		expect( againSummary( { created: 0, updated: 3 } ) ).toBe(
+			'Added properties to 3 documents that were already here.'
+		);
+		expect( againSummary( { created: 1, updated: 3 } ) ).toMatch(
+			/^1 new document\..* Added properties to 3 documents/
+		);
+	} );
+
+	it( 'calls tags by their name when there’s nothing else', () => {
+		expect(
+			propertiesChoice( {
+				properties: [ 'tags' ],
+				with_properties: 6,
+				collection: 'Mem export',
+			} )
+		).toEqual( {
+			label: 'Keep the tags of 6 documents in a collection called “Mem export”',
+			help: undefined,
+		} );
+		expect(
+			propertiesOutcome( { names: [ 'tags' ], left_out: 1, kept: 2 } )
+		).toEqual( [
+			'Tags were left out of 1 document.',
+			'To add them, import the same files again and keep the tags.',
+			'2 documents that were already here with their tags keep them.',
+		] );
 	} );
 } );

@@ -10,6 +10,7 @@ import {
 	quote,
 	reasonLabel,
 } from './importReport';
+import { siteLocale } from '../utils/siteDate';
 
 /**
  * Heading for one reason, with its count.
@@ -168,13 +169,19 @@ export function markdownCauses( reason, document ) {
 /**
  * What an import of files that were here already added.
  *
- * @param {Object} counts         Counts from the import.
- * @param {number} counts.created Documents made.
+ * @param {Object}  counts         Counts from the import.
+ * @param {number}  counts.created Documents made.
+ * @param {number}  counts.updated Documents that got the properties an
+ *                                 earlier import left out.
+ * @param {boolean} byOthers       Whether somebody else imported the ones
+ *                                 that were here.
  * @return {string} Sentence.
  */
-export function againSummary( { created = 0 } ) {
-	return created
-		? sprintf(
+export function againSummary( { created = 0, updated = 0 }, byOthers = false ) {
+	const sentences = [];
+	if ( created ) {
+		sentences.push(
+			sprintf(
 				/* translators: %d: number of documents made */
 				_n(
 					'%d new document. The rest were already here.',
@@ -183,6 +190,150 @@ export function againSummary( { created = 0 } ) {
 					'cortext'
 				),
 				created
+			)
+		);
+	}
+	if ( updated ) {
+		sentences.push(
+			sprintf(
+				/* translators: %d: number of documents that were here without their properties */
+				_n(
+					'Added properties to %d document that was already here.',
+					'Added properties to %d documents that were already here.',
+					updated,
+					'cortext'
+				),
+				updated
+			)
+		);
+	}
+	if ( sentences.length ) {
+		return sentences.join( ' ' );
+	}
+	return byOthers
+		? __(
+				'Nothing new: someone else already imported these documents.',
+				'cortext'
 		  )
 		: __( 'Nothing new: everything was already here.', 'cortext' );
+}
+
+// Tags are what most apps put there, and everyone knows what they are, so
+// they go by that instead of as a property.
+const isOnlyTags = ( names ) => names.length === 1 && names[ 0 ] === 'tags';
+
+const listOf = ( names ) =>
+	new Intl.ListFormat( siteLocale(), {
+		style: 'long',
+		type: 'conjunction',
+	} ).format( names );
+
+/**
+ * The choice to bring in what the files say at their top.
+ *
+ * @param {Object}        summary                 What's in the files.
+ * @param {Array<string>} summary.properties      Names of the properties.
+ * @param {number}        summary.with_properties Documents that have any.
+ * @param {string}        summary.collection      Collection they'd go in.
+ * @return {{label: string, help: string|undefined}} Its words.
+ */
+export function propertiesChoice( {
+	properties,
+	with_properties: count,
+	collection,
+} ) {
+	const format = isOnlyTags( properties )
+		? /* translators: 1: number of documents, 2: name of the collection, in quotes */
+		  _n(
+				'Keep the tags of %1$d document in a collection called %2$s',
+				'Keep the tags of %1$d documents in a collection called %2$s',
+				count,
+				'cortext'
+		  )
+		: /* translators: 1: number of documents, 2: name of the collection, in quotes */
+		  _n(
+				'Keep the properties of %1$d document in a collection called %2$s',
+				'Keep the properties of %1$d documents in a collection called %2$s',
+				count,
+				'cortext'
+		  );
+	return {
+		label: sprintf( format, count, quote( collection ) ),
+		help: isOnlyTags( properties ) ? undefined : listOf( properties ),
+	};
+}
+
+/**
+ * What became of what the files say at their top, when not all of it came
+ * in because that was the choice.
+ *
+ * @param {Object}        properties          What the import says of it.
+ * @param {Array<string>} properties.names    Names of the properties.
+ * @param {number}        properties.left_out Documents without them.
+ * @param {number}        properties.kept     Documents that had them already.
+ * @return {Array<string>} Sentences.
+ */
+export function propertiesOutcome( { names, left_out: leftOut, kept } ) {
+	const sentences = [];
+	if ( leftOut ) {
+		sentences.push(
+			isOnlyTags( names )
+				? sprintf(
+						/* translators: %d: number of documents */
+						_n(
+							'Tags were left out of %d document.',
+							'Tags were left out of %d documents.',
+							leftOut,
+							'cortext'
+						),
+						leftOut
+				  )
+				: sprintf(
+						/* translators: 1: number of documents, 2: list of the properties' names */
+						_n(
+							'Properties were left out of %1$d document: %2$s.',
+							'Properties were left out of %1$d documents: %2$s.',
+							leftOut,
+							'cortext'
+						),
+						leftOut,
+						listOf( names )
+				  ),
+			isOnlyTags( names )
+				? __(
+						'To add them, import the same files again and keep the tags.',
+						'cortext'
+				  )
+				: __(
+						'To add them, import the same files again and keep the properties.',
+						'cortext'
+				  )
+		);
+	}
+	if ( kept ) {
+		sentences.push(
+			isOnlyTags( names )
+				? sprintf(
+						/* translators: %d: number of documents */
+						_n(
+							'%d document that was already here with its tags keeps them.',
+							'%d documents that were already here with their tags keep them.',
+							kept,
+							'cortext'
+						),
+						kept
+				  )
+				: sprintf(
+						/* translators: %d: number of documents */
+						_n(
+							'%d document that was already here with its properties keeps them.',
+							'%d documents that were already here with their properties keep them.',
+							kept,
+							'cortext'
+						),
+						kept
+				  )
+		);
+	}
+	return sentences;
 }

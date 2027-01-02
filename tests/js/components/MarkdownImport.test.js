@@ -54,6 +54,8 @@ const SUMMARY = {
 	collections: 1,
 	files: 2,
 	properties: [ 'tags', 'status' ],
+	with_properties: 2,
+	collection: 'mem-export',
 	remote_images: 1,
 	unreadable: [ { path: 'notes/huge.md', why: 'too_large' } ],
 	skipped: [ { path: 'notes/secret.md', why: 'locked' } ],
@@ -65,6 +67,12 @@ const DONE = {
 	total: 4,
 	created: 4,
 	already: 0,
+	properties: {
+		names: [ 'tags', 'status' ],
+		left_out: 0,
+		kept: 0,
+		added: 0,
+	},
 	document_id: 7,
 };
 const ITEM = {
@@ -109,7 +117,7 @@ describe( 'MarkdownImport', () => {
 			summary: SUMMARY,
 		} );
 		mockServer.runMarkdownImport.mockImplementation(
-			async ( id, onProgress ) => onProgress( DONE )
+			async ( id, withProperties, onProgress ) => onProgress( DONE )
 		);
 		mockFetchImports.mockResolvedValue( [ ITEM ] );
 	} );
@@ -154,6 +162,43 @@ describe( 'MarkdownImport', () => {
 		} );
 	} );
 
+	it( 'leaves the properties out when asked, and says so', async () => {
+		mockServer.runMarkdownImport.mockImplementation(
+			async ( id, withProperties, onProgress ) =>
+				onProgress( {
+					...DONE,
+					properties: { ...DONE.properties, left_out: 2 },
+				} )
+		);
+		render( <Screen /> );
+		await chooseFile();
+		const choice = await screen.findByRole( 'checkbox', {
+			name: 'Keep the properties of 2 documents in a collection called “mem-export”',
+		} );
+		expect( choice ).toBeChecked();
+		expect( choice ).toHaveAccessibleDescription( 'tags and status' );
+		fireEvent.click( choice );
+		await press( 'Import 4 documents' );
+
+		expect( mockServer.runMarkdownImport.mock.lastCall[ 1 ] ).toBe( false );
+		expect(
+			await screen.findByText(
+				/^Properties were left out of 2 documents: tags and status\./
+			)
+		).toBeVisible();
+	} );
+
+	it( 'asks nothing when no file has properties', async () => {
+		mockServer.uploadMarkdown.mockResolvedValue( {
+			id: 'md-1',
+			summary: { ...SUMMARY, properties: [], with_properties: 0 },
+		} );
+		render( <Screen /> );
+		await chooseFile();
+		await button( 'Import 4 documents' );
+		expect( screen.queryByRole( 'checkbox' ) ).toBeNull();
+	} );
+
 	it( 'says why the files couldn’t be read and lets choose others', async () => {
 		mockServer.uploadMarkdown.mockRejectedValue(
 			new Error( 'The ZIP is damaged.' )
@@ -168,7 +213,7 @@ describe( 'MarkdownImport', () => {
 
 	it( 'goes on from where a failure left it', async () => {
 		mockServer.runMarkdownImport.mockImplementationOnce(
-			async ( id, onProgress ) => {
+			async ( id, withProperties, onProgress ) => {
 				onProgress( { ...DONE, phase: 'write', at: 1, total: 4 } );
 				throw new Error( 'Offline.' );
 			}
@@ -188,7 +233,7 @@ describe( 'MarkdownImport', () => {
 	it( 'stops when asked, once the request that’s out ends', async () => {
 		let finish;
 		mockServer.runMarkdownImport.mockImplementation(
-			( id, onProgress, isStopped ) =>
+			( id, withProperties, onProgress, isStopped ) =>
 				new Promise( ( resolve ) => {
 					finish = () => resolve( isStopped() );
 				} )
@@ -212,7 +257,7 @@ describe( 'MarkdownImport', () => {
 
 	it( 'says when everything was here already', async () => {
 		mockServer.runMarkdownImport.mockImplementation(
-			async ( id, onProgress ) =>
+			async ( id, withProperties, onProgress ) =>
 				onProgress( { ...DONE, created: 0, already: 4 } )
 		);
 		render( <Screen /> );

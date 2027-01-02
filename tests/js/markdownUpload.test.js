@@ -132,8 +132,11 @@ describe( 'markdownUpload', () => {
 			} )
 			.mockResolvedValueOnce( { status: 'done', progress: { at: 2 } } );
 		const onProgress = jest.fn();
-		await runMarkdownImport( 'x', onProgress, never );
+		await runMarkdownImport( 'x', false, onProgress, never );
 		expect( onProgress ).toHaveBeenCalledTimes( 2 );
+		expect( apiFetch.mock.calls[ 0 ][ 0 ].data ).toEqual( {
+			properties: false,
+		} );
 	} );
 
 	it( 'never goes back as the phases follow each other', () => {

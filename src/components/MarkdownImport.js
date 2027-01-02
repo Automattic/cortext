@@ -8,6 +8,7 @@ import {
 } from '@wordpress/element';
 import {
 	Button,
+	CheckboxControl,
 	DropZone,
 	FormFileUpload,
 	Notice,
@@ -30,7 +31,12 @@ import { ImportReport } from './ImportHistory';
 import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
 import { quote } from './importReport';
 import { droppedFiles, pickedFiles } from './markdownUpload';
-import { againSummary, fileWhy } from './markdownReport';
+import {
+	againSummary,
+	fileWhy,
+	propertiesChoice,
+	propertiesOutcome,
+} from './markdownReport';
 
 // Documents use images and other files, so those can be chosen next to them.
 const ACCEPT =
@@ -69,7 +75,7 @@ export default function MarkdownImport( { markdown, onNotionExport } ) {
 			return (
 				<Paused
 					state={ state }
-					onContinue={ start }
+					onContinue={ () => start() }
 					onStop={ cancel }
 				/>
 			);
@@ -237,6 +243,7 @@ function Reading( { state, onCancel } ) {
 }
 
 function Review( { title, summary, onImport, onCancel } ) {
+	const [ withProperties, setWithProperties ] = useState( true );
 	const total = summary.documents + summary.pages + summary.collections;
 	const left = [ ...summary.unreadable, ...summary.skipped ];
 	const counts = [
@@ -268,19 +275,6 @@ function Review( { title, summary, onImport, onCancel } ) {
 				'images and other files',
 				summary.files,
 				'cortext'
-			),
-		],
-		[
-			summary.properties.length,
-			sprintf(
-				/* translators: after a number. %s: names of the properties, separated by commas */
-				_n(
-					'property: %s',
-					'properties: %s',
-					summary.properties.length,
-					'cortext'
-				),
-				summary.properties.join( ', ' )
 			),
 		],
 	].filter( ( [ count ] ) => count > 0 );
@@ -334,9 +328,20 @@ function Review( { title, summary, onImport, onCancel } ) {
 					) }
 				</Text>
 			) }
+			{ summary.with_properties > 0 && (
+				<CheckboxControl
+					{ ...propertiesChoice( summary ) }
+					checked={ withProperties }
+					onChange={ setWithProperties }
+					__nextHasNoMarginBottom
+				/>
+			) }
 			<HStack justify="flex-start" expanded={ false } spacing={ 3 } wrap>
 				{ total > 0 && (
-					<Button variant="primary" onClick={ onImport }>
+					<Button
+						variant="primary"
+						onClick={ () => onImport( withProperties ) }
+					>
 						{ sprintf(
 							/* translators: %d: number of documents */
 							_n(
@@ -498,7 +503,8 @@ function Paused( { state, onContinue, onStop } ) {
 
 function Result( { state, onAgain } ) {
 	const navigate = useNavigate();
-	const { created, already, item, isBranch } = state;
+	const { created, already, byOthers, properties, item, isBranch } = state;
+	const outcome = properties ? propertiesOutcome( properties ) : [];
 	const page = item?.document;
 
 	let heading = sprintf(
@@ -512,7 +518,10 @@ function Result( { state, onAgain } ) {
 		created
 	);
 	if ( already ) {
-		heading = againSummary( { created } );
+		heading = againSummary(
+			{ created, updated: properties?.added },
+			byOthers
+		);
 	} else if ( ! created ) {
 		heading = __( 'No documents were imported', 'cortext' );
 	}
@@ -526,6 +535,7 @@ function Result( { state, onAgain } ) {
 						{ __( 'Only you can see what came in.', 'cortext' ) }
 					</Text>
 				) }
+				{ outcome.length > 0 && <Text>{ outcome.join( ' ' ) }</Text> }
 			</WithCharacter>
 			<HStack justify="flex-start" expanded={ false } spacing={ 3 } wrap>
 				{ page && (

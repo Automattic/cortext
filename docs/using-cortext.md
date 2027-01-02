@@ -118,7 +118,9 @@ Bring in what you wrote in Mem, Obsidian, Bear or any app that exports Markdown.
 - **From Obsidian.** Drop your vault's folder.
 - **From Bear, or another app.** Export as Markdown, with attachments if it asks, and drop the result.
 
-Folders become pages, links between files become links between documents, and images and attachments go to your media library. What a file says about itself at the top, like tags or dates, becomes properties. Images from the web stay where they are: Cortext doesn't download them, so your browser loads them when you open the document.
+Folders become pages, links between files become links between documents, and images and attachments go to your media library. Images from the web stay where they are: Cortext doesn't download them, so your browser loads them when you open the document.
+
+If your files have tags, dates or other properties at the top, Cortext asks whether to keep them before importing. Kept, they become properties of a collection named after the ZIP or folder, and every document that had any goes in it. Untick the box and your documents come in without that collection or its properties. Changed your mind? Import the same files again with the box ticked: Cortext adds the properties to the documents already there and leaves the rest of them as it is. Unticking it later doesn't take properties away.
 
 If the import stops halfway, open Import again to continue. If you stop it yourself, some documents may have only their title; import the same files again to finish them. Doing that never repeats what's already in: only what's new or changed comes in, as new documents, so what you edited in Cortext stays as it is. If most of the files are new or changed, Cortext takes them for something else and imports them all into a page of their own.
 
@@ -127,7 +129,7 @@ Some things don't come in the way they were:
 - Obsidian callouts come in as quotes, and highlights and `#tags` inside the text stay as they were typed.
 - Properties that only change how an app shows a file, like Obsidian's `cssclasses`, are left out.
 - In files that Cortext wrote, unique IDs get new numbers, and the author, publish state and layout aren't applied.
-- Mem's collections become collections, and each document also keeps their names as a property.
+- Mem's collections become collections, whatever you choose about properties. If you keep those, each document also has the collections' names as one.
 
 Imports lists the files that weren't imported, and why.
 

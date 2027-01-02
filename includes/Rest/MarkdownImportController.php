@@ -6,15 +6,17 @@
  *   GET    /cortext/v1/markdown/imports/current       the one the current user has open
  *   POST   /cortext/v1/markdown/imports/{id}/chunks   multipart `chunk`, `offset`
  *   POST   /cortext/v1/markdown/imports/{id}/unpack
- *   POST   /cortext/v1/markdown/imports/{id}/import
+ *   POST   /cortext/v1/markdown/imports/{id}/import   { properties }
  *   DELETE /cortext/v1/markdown/imports/{id}
  *
  * Files come in chunks no bigger than the site takes in one upload; loose
  * files go one after another, as if they were a single one. The client then
  * calls `unpack` until the status is `ready`, with a summary of what's
- * coming, and `import` until it's `done`. Each request works for a few
- * seconds and any of them can be sent again. Every answer has the same
- * shape, so a client that comes back asks for `current` and goes on.
+ * coming, and `import` until it's `done`; the first of those says whether
+ * the files' front matter comes in as properties, and it does unless told
+ * otherwise. Each request works for a few seconds and any of them can be
+ * sent again. Every answer has the same shape, so a client that comes back
+ * asks for `current` and goes on.
  *
  * @package Cortext
  */
@@ -104,7 +106,17 @@ final class MarkdownImportController {
 			)
 		);
 		$this->route( $id . '/unpack', 'POST', 'unpack' );
-		$this->route( $id . '/import', 'POST', 'import' );
+		$this->route(
+			$id . '/import',
+			'POST',
+			'import',
+			array(
+				'properties' => array(
+					'type'    => 'boolean',
+					'default' => true,
+				),
+			)
+		);
 		$this->route( $id, 'DELETE', 'discard' );
 	}
 
@@ -207,7 +219,7 @@ final class MarkdownImportController {
 	public function import( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		return $this->in_turn(
 			$request,
-			static function ( MarkdownUpload $upload ) {
+			static function ( MarkdownUpload $upload ) use ( $request ) {
 				if ( 'done' === $upload->status() ) {
 					$upload->tidy();
 					return true;
@@ -215,7 +227,7 @@ final class MarkdownImportController {
 				if ( 'ready' !== $upload->status() ) {
 					return new WP_Error( 'cortext_markdown_import_not_ready', __( 'The files aren\'t all here yet.', 'cortext' ), array( 'status' => 409 ) );
 				}
-				( new Importer( $upload ) )->run( self::deadline() );
+				( new Importer( $upload, (bool) $request->get_param( 'properties' ) ) )->run( self::deadline() );
 				return true;
 			}
 		);
@@ -304,8 +316,10 @@ final class MarkdownImportController {
 				'total'       => $progress['total'],
 				'created'     => $progress['created'],
 				'already'     => $progress['already'],
+				'by_others'   => $progress['already'] > 0 && $progress['already'] === $progress['others'],
 				'lost'        => $progress['lost'],
 				'document_id' => max( 0, (int) $progress['root'] ),
+				'properties'  => $progress['properties'] ?? null,
 			);
 		} elseif ( 'ready' === $status ) {
 			$shape['summary'] = $upload->summary();
