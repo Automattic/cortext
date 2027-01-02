@@ -32,7 +32,7 @@ const STEPS = [
 	{
 		id: 'welcome',
 		intro: true,
-		// The first visit's setup over the whole window; see Onboarding.
+		// The first visit’s setup, beside the app or under it; see Onboarding.
 		onboarding: true,
 		when: () => true,
 	},

@@ -1,13 +1,19 @@
-import { useEffect, useState } from '@wordpress/element';
+import { lazy, Suspense, useEffect, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { download, Icon, page, table } from '@wordpress/icons';
 import { useNavigate } from '@tanstack/react-router';
 
 import Character from '../components/Character';
+import { TopBarActionsFill } from '../components/WorkspaceTopBar';
 import { useCreateDocument } from '../documents/actions';
 import useSeedSampleContent from '../hooks/useSeedSampleContent';
 import { computeDocumentUri, SETTINGS_IMPORT_URI } from './useResolveEntity';
 import { canManageCortextSettings } from '../settings';
+import { useAppearanceState } from '../theming/appearanceStore';
+
+const SamplePage = lazy( () =>
+	import( '../components/appearance/SamplePage' )
+);
 
 const choiceAt = ( event ) =>
 	event.target.closest( '[data-choice]' )?.dataset.choice;
@@ -30,6 +36,7 @@ export default function EmptyState( {
 	const [ createError, setCreateError ] = useState( '' );
 	const [ hovered, setHovered ] = useState();
 	const [ focused, setFocused ] = useState();
+	const { isWelcoming } = useAppearanceState();
 
 	// The pane stays mounted behind the new document, so it's done creating once
 	// it's out of sight. Until then, another click would create a second one.
@@ -48,6 +55,23 @@ export default function EmptyState( {
 		return (
 			<div className="cortext-canvas__empty">
 				<p>{ __( 'Choose something to edit.', 'cortext' ) }</p>
+			</div>
+		);
+	}
+
+	// The first visit's setup shows how each look sits on the app, and here
+	// there's no document yet to see it on.
+	if ( isWelcoming ) {
+		return (
+			<div className="cortext-canvas__empty-sample">
+				<TopBarActionsFill>
+					<span className="cortext-canvas__empty-sample-label">
+						{ __( 'Sample', 'cortext' ) }
+					</span>
+				</TopBarActionsFill>
+				<Suspense fallback={ null }>
+					<SamplePage />
+				</Suspense>
 			</div>
 		);
 	}

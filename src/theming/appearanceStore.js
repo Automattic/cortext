@@ -6,6 +6,7 @@ import { resolvePalette } from './variants';
 // state so documents it doesn't render (the canvas iframes) can follow it:
 //
 // - `isOpen`: the Appearance view is showing in the sidebar.
+// - `isWelcoming`: the first visit's setup is open, with the app in sight.
 // - `previewTarget`: the main area shows 'page' (what you were on) or
 //   'sample' (the sample page) while it's open.
 // - `previewScheme`: 'light' or 'dark' while someone works on that section,
@@ -25,6 +26,7 @@ import { resolvePalette } from './variants';
 const listeners = new Set();
 let state = {
 	isOpen: false,
+	isWelcoming: false,
 	previewTarget: 'page',
 	previewScheme: null,
 	pickedScheme: null,

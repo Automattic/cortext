@@ -296,6 +296,20 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 	height: 100%;
 }
 
+// The sample page an empty site shows during the first visit's setup.
+.cortext-canvas__empty-sample {
+	height: 100%;
+	overflow: hidden;
+	background: var(--cortext-canvas-surface);
+}
+
+.cortext-canvas__empty-sample-label {
+	padding: 4px 12px;
+	border: 1px solid var(--cortext-chrome-border);
+	border-radius: 999px;
+	font-size: 12.5px;
+}
+
 // While the document mounts, stretch the loading area so the placeholder
 // can occupy the same space as the incoming content.
 .cortext-canvas__loading--document {
