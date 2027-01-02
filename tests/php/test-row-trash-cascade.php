@@ -655,7 +655,7 @@ final class Test_Row_Trash_Cascade extends BaseTestCase {
 			'cortext_field_values_index_state',
 			array(
 				'status' => FieldValueIndex::STATUS_READY,
-				'schema' => 4,
+				'schema' => FieldValueIndex::SCHEMA_VERSION,
 			)
 		);
 

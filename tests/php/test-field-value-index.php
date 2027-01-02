@@ -230,7 +230,7 @@ final class Test_Field_Value_Index extends BaseTestCase {
 			'cortext_field_values_index_state',
 			array(
 				'status' => FieldValueIndex::STATUS_READY,
-				'schema' => 4,
+				'schema' => FieldValueIndex::SCHEMA_VERSION,
 			)
 		);
 
@@ -274,7 +274,7 @@ final class Test_Field_Value_Index extends BaseTestCase {
 			'cortext_field_values_index_state',
 			array(
 				'status' => FieldValueIndex::STATUS_READY,
-				'schema' => 4,
+				'schema' => FieldValueIndex::SCHEMA_VERSION,
 			)
 		);
 
@@ -360,7 +360,7 @@ final class Test_Field_Value_Index extends BaseTestCase {
 		$method = new \ReflectionMethod( $index, 'set_post_install_status' );
 		$method->setAccessible( true );
 
-		$method->invoke( $index, 4, FieldValueIndex::STATUS_READY );
+		$method->invoke( $index, FieldValueIndex::SCHEMA_VERSION, FieldValueIndex::STATUS_READY );
 
 		$this->assertSame( FieldValueIndex::STATUS_READY, $index->status()['status'] );
 	}
@@ -798,7 +798,7 @@ final class Test_Field_Value_Index extends BaseTestCase {
 			'cortext_field_values_index_state',
 			array(
 				'status' => FieldValueIndex::STATUS_READY,
-				'schema' => 4,
+				'schema' => FieldValueIndex::SCHEMA_VERSION,
 			)
 		);
 		$table_cache = $reflection->getProperty( 'table_exists_cache' );
@@ -814,8 +814,8 @@ final class Test_Field_Value_Index extends BaseTestCase {
 			array_merge(
 				array(
 					'status'          => $status,
-					'schema'          => 4,
-					'install_attempt' => 4,
+					'schema'          => FieldValueIndex::SCHEMA_VERSION,
+					'install_attempt' => FieldValueIndex::SCHEMA_VERSION,
 					'version'         => CORTEXT_VERSION,
 				),
 				$extra
@@ -857,6 +857,9 @@ final class Test_Field_Value_Index extends BaseTestCase {
 						array( 'row_id', 'collection_id', 'field_id', 'value_seq' ),
 						array( 1, 2, 3, 4 )
 					);
+				}
+				if ( str_contains( $query, "SELECT COUNT(*) FROM {$table}" ) ) {
+					return array( (object) array( 'count' => count( $indexed_rows ) ) );
 				}
 				if ( str_contains( $query, "FROM {$table}" ) && str_contains( $query, 'WHERE collection_id =' ) ) {
 					return array_map( static fn( array $row ): object => (object) $row, $indexed_rows );
