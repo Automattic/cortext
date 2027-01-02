@@ -1,9 +1,15 @@
 import { useSelect } from '@wordpress/data';
+import { store as interfaceStore } from '@wordpress/interface';
 
 import {
 	INSPECTOR_SCOPE,
 	NARROW_INSPECTOR_SCOPE,
+	PREVIEW_INSPECTOR_SCOPE,
 } from '../components/editorPanelConstants';
+import {
+	getAppearanceState,
+	useAppearanceState,
+} from '../theming/appearanceStore';
 import { isPhoneScreen } from './usePhoneScreen';
 
 /**
@@ -13,16 +19,28 @@ import { isPhoneScreen } from './usePhoneScreen';
  * their own so the one saved for wide screens stays as the user left it. A
  * phone keeps the same one when it turns.
  *
+ * Appearance shows the inspector with the app. When it's closed, it opens in a
+ * scope of its own there, and stays closed in the one the user gets back.
+ *
  * @param {Function} select The data registry's `select`.
  * @return {string} The scope.
  */
 export function getInspectorScope( select ) {
-	return select( 'core/viewport' ).isViewportMatch( '< medium' ) ||
+	if (
+		select( 'core/viewport' ).isViewportMatch( '< medium' ) ||
 		isPhoneScreen()
-		? NARROW_INSPECTOR_SCOPE
+	) {
+		return NARROW_INSPECTOR_SCOPE;
+	}
+	const { isOpen, isPreviewing } = getAppearanceState();
+	return isOpen &&
+		isPreviewing &&
+		! select( interfaceStore ).getActiveComplementaryArea( INSPECTOR_SCOPE )
+		? PREVIEW_INSPECTOR_SCOPE
 		: INSPECTOR_SCOPE;
 }
 
 export default function useInspectorScope() {
-	return useSelect( getInspectorScope, [] );
+	const { isOpen, isPreviewing } = useAppearanceState();
+	return useSelect( getInspectorScope, [ isOpen, isPreviewing ] );
 }

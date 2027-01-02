@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Rest\PaletteController;
+use Cortext\Theming\Color;
 use Cortext\Theming\Preferences;
 use Cortext\Theming\Themes;
 use WorDBless\BaseTestCase;
@@ -77,6 +78,25 @@ final class Test_Theming_Palette extends BaseTestCase {
 		// Dark text reads on the yellow accent.
 		$this->assertStringContainsString( '--cortext-accent-contrast:#111111;', $css );
 		$this->assertStringContainsString( ':root[data-cortext-palette="custom-mine"]{color-scheme:dark}', $css );
+	}
+
+	public function test_a_sidebar_the_text_gets_lost_on_takes_ink_of_its_own(): void {
+		$lost = array(
+			'#ffffff' => array( '#1e1e1e', '#1e1e1e' ),
+			'#101010' => array( '#fafafa', '#eeeeee' ),
+		);
+		foreach ( $lost as $surface => list( $sidebar, $text ) ) {
+			$palette = Themes::custom_palette( Themes::sanitize_palette( compact( 'surface', 'sidebar', 'text' ) + self::PALETTE ) );
+
+			$this->assertSame( $sidebar, $palette['sidebar']['sidebar-surface'] );
+			$this->assertGreaterThanOrEqual( 4.5, Color::contrast( $palette['sidebar']['text-strong'], $sidebar ) );
+			$this->assertGreaterThanOrEqual( 4.5, Color::contrast( $palette['sidebar']['text-muted'], $sidebar ) );
+			$this->assertSame( $text, $palette['tokens']['text-strong'] );
+		}
+	}
+
+	public function test_a_sidebar_the_text_reads_on_keeps_it(): void {
+		$this->assertArrayNotHasKey( 'sidebar', Themes::custom_palette( Themes::sanitize_palette( self::PALETTE ) ) );
 	}
 
 	public function test_own_palettes_count_as_picks_only_for_their_scheme(): void {

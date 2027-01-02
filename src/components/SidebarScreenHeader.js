@@ -10,6 +10,7 @@ import { chevronLeft, chevronRight } from '@wordpress/icons';
 // the sidebar keeps only the way back.
 export default function SidebarScreenHeader( {
 	title,
+	titleId,
 	onBack,
 	isCollapsed = false,
 } ) {
@@ -27,7 +28,9 @@ export default function SidebarScreenHeader( {
 				onClick={ onBack }
 			/>
 			{ isCollapsed ? null : (
-				<h2 className="cortext-sidebar__screen-title">{ title }</h2>
+				<h2 id={ titleId } className="cortext-sidebar__screen-title">
+					{ title }
+				</h2>
 			) }
 		</HStack>
 	);

@@ -6,6 +6,7 @@ import { store as noticesStore } from '@wordpress/notices';
 import './CortextSnackbars.scss';
 
 import usePhoneScreen from '../hooks/usePhoneScreen';
+import { useAppearanceState } from '../theming/appearanceStore';
 
 // WordPress 7.2 closes a snackbar on any key pressed inside it, and cancels the
 // key, so Enter and Space never reach an action such as Undo. This keeps a key
@@ -36,6 +37,7 @@ export default function CortextSnackbars() {
 	const { removeNotice } = useDispatch( noticesStore );
 
 	const isPhone = usePhoneScreen();
+	const { isPreviewing } = useAppearanceState();
 
 	const snackbars = (
 		<div
@@ -46,8 +48,10 @@ export default function CortextSnackbars() {
 		</div>
 	);
 	// On a phone the open sidebar covers the canvas, and with it the Undo of
-	// what's done there.
-	return isPhone
-		? createPortal( snackbars, document.getElementById( 'cortext-root' ) )
-		: snackbars;
+	// what's done there. While the app is a preview, nothing in it can be used.
+	let home = isPhone ? document.getElementById( 'cortext-root' ) : null;
+	if ( isPreviewing ) {
+		home = document.querySelector( '.cortext-app-preview' );
+	}
+	return home ? createPortal( snackbars, home ) : snackbars;
 }

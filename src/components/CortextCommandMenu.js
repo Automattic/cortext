@@ -12,6 +12,7 @@ import {
 import { store as commandsStore } from '@wordpress/commands';
 
 import useMediaQuery from '../hooks/useMediaQuery';
+import { useAppearanceState } from '../theming/appearanceStore';
 
 // tech-debt.md#td-command-palette-host-glue: @wordpress/commands has no custom group API. Keep the
 // upstream store/hooks, but render the menu locally so documents and commands
@@ -190,6 +191,7 @@ export default function CortextCommandMenu( {
 	prompt = null,
 	onLeavePrompt = () => {},
 } = {} ) {
+	const { isPreviewing } = useAppearanceState();
 	const { registerShortcut } = useDispatch( keyboardShortcutsStore );
 	const { open, close } = useDispatch( commandsStore );
 	const paletteIsOpen = useSelect(
@@ -225,7 +227,8 @@ export default function CortextCommandMenu( {
 				open();
 			}
 		},
-		{ bindGlobal: true }
+		// It would act on an app that's only there to look at.
+		{ bindGlobal: true, isDisabled: isPreviewing }
 	);
 
 	const closeAndReset = () => {

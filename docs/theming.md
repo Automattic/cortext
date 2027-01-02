@@ -24,17 +24,21 @@ them (see "Published pages" below).
 
 ## Picking them
 
-The Appearance view takes over the sidebar, from Settings or from the
-color scheme menu in the sidebar footer. It isn't a route: the main area
-keeps showing the document you were on, framed, as the preview. The bar
-over it (`AppearancePreview.js`) switches to a sample document that has
-something of everything a palette or style touches
-(`src/components/appearance/SamplePage.js`), says whose view it is ("You"
-or "Readers") in which style, and previews light or dark without
-changing the mode (`pickedScheme`; picking a mode drops it). On a
-published document it links to the page. Leaving puts back what's saved. The state they share
-lives in `src/theming/appearanceStore.js`, outside React, so the canvas
-and sample iframes can follow it.
+The Appearance view opens from Settings or from the color scheme menu in
+the sidebar footer. It isn't a route: the whole app, sidebar included,
+stays in sight as the preview, smaller and only to look at and scroll,
+beside the choices or over them in a narrow window. `AppPreview.js`
+(`src/components/app-preview/`) does that for Appearance and for the setup
+of a first visit. The bar over the app (`AppearancePreview.js`) switches
+the document in it to a sample that has something of everything a palette
+or style touches (`src/components/appearance/SamplePage.js`), says whose
+view it is ("You" or "Readers") in which style, and previews light or dark
+without changing the mode (`pickedScheme`; picking a mode drops it). On a
+published document it links to the page. In wide windows the inspector
+shows with the document, even if you keep it closed. Leaving puts back
+what's saved. The state they share lives in
+`src/theming/appearanceStore.js`, outside React, so the canvas and sample
+iframes can follow it.
 
 The overview has the color scheme, then the looks (`Themes::looks()`): a
 palette pair, an interface and a document style made to go together and

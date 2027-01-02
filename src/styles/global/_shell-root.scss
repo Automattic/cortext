@@ -105,8 +105,9 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 }
 
 // Collapsed: pin to rail width but keep the saved expanded width on the
-// root, so toggling back restores it.
-.cortext-root[data-sidebar-collapsed="true"] .cortext-shell {
+// root, so toggling back restores it. The small app beside the choices shows
+// it open (see router.js).
+.cortext-root[data-sidebar-collapsed="true"]:is(:not([data-app-preview]), [data-app-preview-leaving]) .cortext-shell {
 	--cortext-shell-sidebar-track-width: var(--cortext-sidebar-width-rail);
 }
 
@@ -176,6 +177,7 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 .cortext-sidebar,
 .cortext-topbar,
 .cortext-canvas__identity-actions,
+.is-for-appearance > :is(.cortext-app-preview__panel, .cortext-app-preview__bar),
 .cortext-tour__card {
 	/* stylelint-disable-next-line no-descending-specificity */
 	.components-button {

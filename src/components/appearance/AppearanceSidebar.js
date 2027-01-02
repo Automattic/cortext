@@ -47,16 +47,7 @@ const DEFAULT_PUBLISHED = {
 	dark: DEFAULT_PALETTE.dark,
 };
 
-export function closeAppearance() {
-	updateAppearanceState( {
-		isOpen: false,
-		previewTarget: 'page',
-		previewScheme: null,
-		pickedScheme: null,
-		previewPalettes: {},
-		asPublished: false,
-	} );
-}
+export const APPEARANCE_TITLE_ID = 'cortext-appearance-title';
 
 // What's stored for a palette of your own.
 function stored( palette ) {
@@ -246,6 +237,7 @@ function Screen( { title, onLeave, children } ) {
 		<div className="cortext-appearance__screen">
 			<SidebarScreenHeader
 				title={ title }
+				titleId={ APPEARANCE_TITLE_ID }
 				onBack={ onLeave ?? ( () => goBack() ) }
 			/>
 			{ children }
@@ -274,10 +266,10 @@ function WithNavigator( { children } ) {
 }
 
 // The Appearance view: an overview of every choice, each opening its own
-// screen, as in Global Styles. The main area previews them as you go.
+// screen, as in Global Styles. The app beside it previews them as you go.
 // You is personal; Readers is how published documents look, which only
 // admins change.
-export default function AppearanceSidebar( { onBack } ) {
+export default function AppearanceSidebar( { onBack, isLeaving } ) {
 	const {
 		lightPalette,
 		darkPalette,
@@ -299,14 +291,16 @@ export default function AppearanceSidebar( { onBack } ) {
 	// Readers only exist where documents can be published: not in the
 	// desktop app, which has no public pages and no publish button.
 	const hasReaders = isPublicWebAffordancesEnabled();
-	const forReaders = hasReaders && asPublished;
+	// Leaving, the preview is back on your view, and the tab stays as it was.
+	const tabRef = useRef( asPublished );
+	if ( ! isLeaving ) {
+		tabRef.current = asPublished;
+	}
+	const forReaders = hasReaders && tabRef.current;
 	const canManage = canManageCortextSettings();
 	const [ editing, setEditing ] = useState( null );
 	const { createSuccessNotice, createErrorNotice } =
 		useDispatch( noticesStore );
-
-	// Leaving puts the main area back on what's saved.
-	useEffect( () => closeAppearance, [] );
 
 	// Focus that moves after a click, as when a screen opens or closes,
 	// shows no ring, which would read as something left selected; the
@@ -410,6 +404,7 @@ export default function AppearanceSidebar( { onBack } ) {
 				palette.label
 			),
 			{
+				id: 'cortext-palette-deleted',
 				type: 'snackbar',
 				actions: [
 					{
@@ -479,7 +474,11 @@ export default function AppearanceSidebar( { onBack } ) {
 								/>
 							</ToggleGroupControl>
 						) : null }
-						<p className="cortext-appearance__description">
+						<p
+							className={ `cortext-appearance__description${
+								forReaders ? ' is-for-readers' : ''
+							}` }
+						>
 							{ forReaders
 								? __(
 										'How people see the documents you publish. Changes apply to the whole site.',

@@ -26,3 +26,9 @@
 .cortext-root:has(.interface-interface-skeleton__content > .cortext-revision-bar) .cortext-snackbars {
 	bottom: 76px;
 }
+
+// Over the app while it's a preview, clear of the choices beside it.
+.cortext-app-preview .cortext-snackbars {
+	left: calc(var(--cortext-app-preview-width) + 24px);
+	bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+}

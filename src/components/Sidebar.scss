@@ -146,7 +146,6 @@
 	}
 
 	&__view--settings,
-	&__view--appearance,
 	&__view--lifecycle {
 		transform: translateX(100%);
 		opacity: 0;
@@ -154,7 +153,6 @@
 	}
 
 	&__views[data-mode="settings"],
-	&__views[data-mode="appearance"],
 	&__views[data-mode="trash"],
 	&__views[data-mode="archived"] {
 
@@ -166,7 +164,6 @@
 	}
 
 	&__views[data-mode="settings"] .cortext-sidebar__view--settings,
-	&__views[data-mode="appearance"] .cortext-sidebar__view--appearance,
 	&__views[data-mode="trash"] .cortext-sidebar__view--lifecycle,
 	&__views[data-mode="archived"] .cortext-sidebar__view--lifecycle {
 		transform: translateX(0);

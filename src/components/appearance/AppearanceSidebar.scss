@@ -2,7 +2,7 @@
 @use "../../styles/swatches";
 @use "./tiles";
 
-// The Appearance view in the sidebar: sections 24px apart, 8px inside.
+// Appearance's choices: sections 24px apart, 8px inside.
 .cortext-appearance {
 	display: flex;
 	flex-direction: column;
@@ -494,7 +494,7 @@
 
 	&__tile.is-selected &__pair-thumbnail,
 	&__tile.is-selected &__theme-shot {
-		box-shadow: 0 0 0 2px var(--cortext-sidebar-surface), 0 0 0 4px var(--cortext-text-strong);
+		box-shadow: 0 0 0 2px var(--cortext-shell-surface), 0 0 0 4px var(--cortext-text-strong);
 	}
 }
 
@@ -515,13 +515,13 @@
 		width: 100%;
 	}
 
-	// In the strong ink, over the sidebar's muted button text.
-	.cortext-sidebar & &__color-button.components-button {
+	// In the strong ink, over the panel's muted button text.
+	.cortext-app-preview & &__color-button.components-button {
 		gap: $grid-unit-10;
 		color: var(--cortext-text-strong);
 	}
 
-	// An edge, so a color close to the sidebar's still shows.
+	// An edge, so a color close to the panel's still shows.
 	.component-color-indicator {
 		box-shadow: inset 0 0 0 $border-width rgba(127, 127, 127, 0.45);
 	}
@@ -548,43 +548,52 @@
 	}
 }
 
-// The main area's preview while Appearance is open: a bar over the page,
-// which sits in a frame under it, so it reads as a preview and not as the
-// page you work on. The sample document and the theme notice cover the
-// page inside the same frame.
-.cortext-shell__canvas {
-	--cortext-preview-bar-height: 52px;
-	--cortext-preview-inset: #{$grid-unit-20};
-	--cortext-preview-radius: 10px;
+.cortext-root[data-app-preview="beside"][data-app-preview-for="appearance"] {
+	--cortext-app-preview-width: 340px;
+
+	@media (max-height: 480px) {
+		--cortext-app-preview-width: 50vw;
+	}
 }
 
-.cortext-shell__canvas:has(.cortext-appearance-preview) {
-	background: var(--cortext-sidebar-surface);
+// Under the app there's less height, so more fits in it.
+.cortext-app-preview.is-below {
 
-	> .cortext-topbar,
-	> .cortext-workspace {
-		margin-inline: var(--cortext-preview-inset);
-		border-inline: $border-width solid var(--cortext-chrome-border);
+	.cortext-appearance__screen {
+		gap: $grid-unit-20;
+		padding-bottom: calc(#{$grid-unit-30} + env(safe-area-inset-bottom, 0px));
 	}
 
-	> .cortext-topbar {
-		margin-top: $grid-unit-15;
-		border-top: $border-width solid var(--cortext-chrome-border);
-		border-radius: var(--cortext-preview-radius) var(--cortext-preview-radius) 0 0;
+	.cortext-appearance__tiles {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
 	}
+
+	// The tabs say enough for your own view. Readers' changes the whole site.
+	.cortext-appearance__description:not(.is-for-readers) {
+		display: none;
+	}
+}
+
+// A narrow window leaves the inspector out, so the document keeps its room.
+.cortext-root[data-app-preview-for="appearance"] .interface-interface-skeleton__sidebar {
+
+	@media (max-width: 1199px) {
+		display: none;
+	}
+}
+
+// Nothing of the document shows over what takes its place.
+.cortext-shell__canvas:has(.cortext-app-preview-stage) ~ * {
+	visibility: hidden;
 }
 
 .cortext-appearance-preview {
 	display: grid;
 	grid-template-columns: 1fr auto 1fr;
-	flex: 0 0 auto;
 	align-items: center;
 	gap: $grid-unit-15;
-	box-sizing: border-box;
-	height: var(--cortext-preview-bar-height);
-	padding: 0 var(--cortext-preview-inset);
-	background: var(--cortext-sidebar-surface);
-	color: var(--cortext-text);
+	width: 100%;
+	color: var(--cortext-backdrop-text);
 
 	&__start,
 	&__end {
@@ -596,14 +605,6 @@
 
 	&__end {
 		justify-content: flex-end;
-	}
-
-	.components-toggle-group-control {
-		width: auto;
-	}
-
-	.components-toggle-group-control button {
-		white-space: nowrap;
 	}
 
 	&__scheme {
@@ -622,9 +623,9 @@
 		height: 30px;
 		margin: 0;
 		padding: 0 $grid-unit-15 0 $grid-unit-10;
-		border: $border-width solid var(--cortext-chrome-border);
+		border: $border-width solid var(--cortext-backdrop-border);
 		border-radius: 999px;
-		background: var(--cortext-canvas-surface);
+		background: var(--cortext-backdrop-raised);
 		font-size: 12.5px;
 		white-space: nowrap;
 
@@ -633,7 +634,7 @@
 		}
 
 		> span[aria-hidden] {
-			color: var(--cortext-text-muted);
+			color: var(--cortext-backdrop-text-muted);
 		}
 	}
 
@@ -641,7 +642,7 @@
 		width: 8px;
 		height: 8px;
 		border-radius: 50%;
-		background: var(--cortext-text-muted);
+		background: var(--cortext-backdrop-text-muted);
 	}
 
 	&.is-for-readers &__who {
@@ -663,15 +664,22 @@
 		fill: currentcolor;
 	}
 
-	&__stage {
-		position: absolute;
-		inset: calc(var(--cortext-preview-bar-height) + #{$grid-unit-15}) var(--cortext-preview-inset) 0;
-		z-index: 2;
-		overflow-y: auto;
-		border: $border-width solid var(--cortext-chrome-border);
-		border-bottom: 0;
-		border-radius: var(--cortext-preview-radius) var(--cortext-preview-radius) 0 0;
-		background: var(--cortext-canvas-surface);
+	@media (max-width: 599px) {
+		grid-template-columns: 1fr auto;
+
+		&__who {
+			display: none;
+		}
+
+		// Only the icons show; the names stay for screen readers.
+		&__label {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
 	}
 
 	&__site {
@@ -715,7 +723,7 @@
 			width: 100%;
 			margin-bottom: $grid-unit-30;
 			border: $border-width solid var(--cortext-chrome-border);
-			border-radius: var(--cortext-preview-radius);
+			border-radius: 10px;
 		}
 
 		h2 {
