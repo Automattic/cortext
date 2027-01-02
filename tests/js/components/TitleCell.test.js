@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { RowMutationContext } from '../../../src/components/EditableCell';
 import {
@@ -157,5 +157,48 @@ describe( 'Title cell sub-items', () => {
 			'Draft copy Hierarchy level 2'
 		);
 		expect( topLevel ).toHaveAccessibleDescription( 'Launch' );
+	} );
+} );
+
+describe( 'Title cell with symbols', () => {
+	const item = {
+		id: 1,
+		title: { raw: 'R&amp;D: a &lt; b', rendered: 'R&#038;D: a &lt; b' },
+	};
+
+	it( 'shows the title as text, never as markup', () => {
+		const { container } = renderTitle( {
+			id: 1,
+			title: { raw: '&lt;b&gt;Bold&lt;/b&gt;' },
+		} );
+		expect( container ).toHaveTextContent( '<b>Bold</b>' );
+		expect( container.querySelector( 'b' ) ).toBeNull();
+	} );
+
+	it( 'edits the text and keeps the symbols safe when saving', async () => {
+		const saveRowField = jest.fn().mockResolvedValue( {} );
+		render(
+			<RowMutationContext.Provider
+				value={ {
+					saveRowField,
+					canEditCells: true,
+					layoutType: 'table',
+				} }
+			>
+				{ TITLE_FIELD.render( { item } ) }
+			</RowMutationContext.Provider>
+		);
+		fireEvent.click( screen.getByText( 'R&D: a < b' ) );
+		const input = screen.getByRole( 'textbox' );
+		expect( input ).toHaveValue( 'R&D: a < b' );
+		fireEvent.change( input, { target: { value: 'R&D: a < c' } } );
+		await act( async () => {
+			fireEvent.keyDown( input, { key: 'Enter' } );
+		} );
+		expect( saveRowField ).toHaveBeenCalledWith(
+			1,
+			'title',
+			'R&amp;D: a &lt; c'
+		);
 	} );
 } );

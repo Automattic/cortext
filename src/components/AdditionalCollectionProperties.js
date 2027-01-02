@@ -33,6 +33,7 @@ import { TITLE_FIELD_ID } from './dataViewColumns';
 import useCollectionFields from '../hooks/useCollectionFields';
 import useDetailLayoutEditing from '../hooks/useDetailLayoutEditing';
 import usePhoneScreen from '../hooks/usePhoneScreen';
+import { titleText } from '../documents/title';
 
 import './CollectionPropertyGroup.scss';
 
@@ -156,7 +157,7 @@ function CollectionGroupHeader( {
 										{ sprintf(
 											/* translators: %s: title of a collection, plural. */
 											__( 'Open %s', 'cortext' ),
-											collection.title
+											titleText( collection.title )
 										) }
 									</MenuItem>
 									{ canAddProperty ? (

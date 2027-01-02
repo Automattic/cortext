@@ -6,6 +6,7 @@ import { traitLabel } from '../documents/traits';
 import useCollectionKindOf from '../hooks/useCollectionKindOf';
 import AddTraitControl from './AddTraitControl';
 import DocumentIcon from './DocumentIcon';
+import { titleText } from '../documents/title';
 
 // Inspector panel where a collection says it is a kind of another one:
 // Author is a kind of Person. Its documents then join that collection too.
@@ -16,8 +17,9 @@ export default function KindOfPanel( { collectionId } ) {
 		useCollectionKindOf( collectionId );
 	const current = collections[ 0 ] ?? null;
 	// A collection the user can't read comes without its title.
-	const currentTitle =
-		current?.title ?? __( "A collection you can't open", 'cortext' );
+	const currentTitle = titleText(
+		current?.title ?? __( "A collection you can't open", 'cortext' )
+	);
 	const currentName = current?.title
 		? traitLabel( current.singular_name, current.title )
 		: currentTitle;

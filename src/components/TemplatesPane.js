@@ -25,6 +25,7 @@ import {
 	useOpenTemplate,
 	useTemplatesTitles,
 } from '../templates';
+import { titleText } from '../documents/title';
 
 /**
  * The templates list as a page: a collection's templates, or the ones in the
@@ -71,7 +72,8 @@ export default function TemplatesPane( { collectionId = null, isActive } ) {
 					'Documents you add to %s can start from one of these.',
 					'cortext'
 				),
-				collection?.title?.raw || __( 'this collection', 'cortext' )
+				titleText( collection?.title ) ||
+					__( 'this collection', 'cortext' )
 		  )
 		: __(
 				'Documents you add from the sidebar can start from one of these.',

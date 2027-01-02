@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from '@wordpress/element';
 
 import { buildFieldListQuery } from '../../collections';
 import { useCollectionFieldsContext } from '../CollectionFieldsContext';
+import { titleText } from '../../documents/title';
 
 const ROLLUP_AGGREGATORS = [
 	{ value: 'show_original', label: __( 'Show original', 'cortext' ) },
@@ -45,7 +46,7 @@ const ROLLUP_CHECKBOX_AGGREGATORS = [
 ];
 
 export function titleOf( record ) {
-	return record?.title?.raw || record?.title?.rendered || `#${ record?.id }`;
+	return titleText( record?.title ) || `#${ record?.id }`;
 }
 
 function rollupAggregatorLabel( aggregator ) {

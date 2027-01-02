@@ -3,6 +3,7 @@ import { Button, SearchControl, Spinner } from '@wordpress/components';
 import { useState } from '@wordpress/element';
 
 import useCollectionSearch from '../../hooks/useCollectionSearch';
+import { titleText } from '../../documents/title';
 
 export default function CollectionPicker( { selectedId = '', onSelect } ) {
 	// Every document that defines a schema, searched on the server so
@@ -39,9 +40,7 @@ export default function CollectionPicker( { selectedId = '', onSelect } ) {
 					isPressed={ isSelected }
 					onClick={ () => onSelect( collection.id ) }
 				>
-					{ collection.title?.rendered ||
-						collection.title?.raw ||
-						`#${ collection.id }` }
+					{ titleText( collection.title ) || `#${ collection.id }` }
 				</Button>
 			);
 		} );

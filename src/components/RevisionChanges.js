@@ -17,6 +17,7 @@ import {
 	useRevisionedDocumentIdentity,
 } from '../hooks/useRevisions';
 import { placeDetails } from '../utils/place';
+import { titleText } from '../documents/title';
 
 const SHOWN_LIMIT = 5;
 
@@ -64,8 +65,8 @@ function propertyChange( field, beforeMeta, afterMeta ) {
  */
 export function revisionChangeLines( { current, previous, fields } ) {
 	const lines = [];
-	const titleBefore = previous?.title?.raw ?? '';
-	const titleAfter = current?.title?.raw ?? '';
+	const titleBefore = titleText( previous?.title );
+	const titleAfter = titleText( current?.title );
 	if ( titleBefore !== titleAfter ) {
 		lines.push( {
 			key: 'title',

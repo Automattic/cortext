@@ -8,6 +8,7 @@ import DocumentIcon from './DocumentIcon';
 import { COLLECTION_ICON } from '../documents';
 import { DOCUMENT_POST_TYPE, traitPickerQuery } from '../collections';
 import { traitLabel } from '../documents/traits';
+import { titleText } from '../documents/title';
 
 import './AddTraitControl.scss';
 
@@ -37,11 +38,7 @@ function sameCollectionSuggestions( previous, next ) {
 }
 
 function collectionTitle( record ) {
-	return (
-		record?.title?.raw?.trim() ||
-		record?.title?.rendered?.trim() ||
-		__( '(untitled)', 'cortext' )
-	);
+	return titleText( record?.title ).trim() || __( '(untitled)', 'cortext' );
 }
 
 // A suggestion names the trait the way its header will on the row.

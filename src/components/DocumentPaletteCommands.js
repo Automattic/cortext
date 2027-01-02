@@ -48,6 +48,7 @@ import {
 import PublishPaletteCommands from './PublishPaletteCommands';
 import DocumentIdentityCommands from './palette/DocumentIdentityCommands';
 import { rowHref } from './relations/relationUtils';
+import { editedTitle, titleText } from '../documents/title';
 
 const ARCHIVED_STATUS = 'crtxt_archived';
 const TRASH_STATUS = 'trash';
@@ -133,10 +134,13 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 		callback: () =>
 			openPrompt( {
 				placeholder: __( 'New title', 'cortext' ),
-				initialSearch: record.title?.raw ?? '',
+				initialSearch: titleText( record.title ),
 				renderItems: ( { search, close } ) => {
 					const newTitle = search.trim();
-					if ( ! newTitle || newTitle === record.title?.raw ) {
+					if (
+						! newTitle ||
+						newTitle === titleText( record.title )
+					) {
 						return null;
 					}
 					return (
@@ -150,7 +154,10 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 							) }
 							onSelect={ () =>
 								run( close, () =>
-									rename( newTitle, record.title?.raw )
+									rename(
+										editedTitle( newTitle, record.title ),
+										record.title?.raw
+									)
 								)
 							}
 						/>

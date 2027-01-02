@@ -21,6 +21,7 @@ import {
 	useTemplates,
 } from '../templates';
 import useTemplateActions from '../templates/useTemplateActions';
+import { titleText } from '../documents/title';
 
 /**
  * The template's own settings in the sidebar: whether New starts from it,
@@ -85,7 +86,7 @@ export default function TemplateInspectorPanel( { templateId, isLocked } ) {
 		);
 
 	const collectionTitle =
-		collection?.title?.raw || __( 'this collection', 'cortext' );
+		titleText( collection?.title ) || __( 'this collection', 'cortext' );
 
 	return (
 		<PanelBody title={ __( 'Template', 'cortext' ) }>
@@ -137,7 +138,7 @@ export default function TemplateInspectorPanel( { templateId, isLocked } ) {
 			</HStack>
 			{ isConfirmingDelete ? (
 				<TemplateDeleteDialog
-					title={ template?.title?.raw }
+					title={ titleText( template?.title ) }
 					onConfirm={ () => {
 						setIsConfirmingDelete( false );
 						remove();

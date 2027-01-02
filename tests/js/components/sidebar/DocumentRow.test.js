@@ -514,6 +514,37 @@ describe( 'DocumentRow (hierarchical mode)', () => {
 		expect( mockRename ).toHaveBeenCalledWith( props.record, 'Renamed' );
 	} );
 
+	it( 'renames a title with symbols as the person reads it', () => {
+		const title = {
+			raw: 'R&amp;D: a &lt; b',
+			rendered: 'R&#038;D: a &lt; b',
+		};
+		const { props } = renderRow( {
+			record: makePage( { title } ),
+			autoRenameId: 1,
+		} );
+		const input = screen.getByRole( 'textbox', { name: 'Document title' } );
+		expect( input ).toHaveValue( 'R&D: a < b' );
+		fireEvent.change( input, { target: { value: 'R&D: a < c' } } );
+		fireEvent.keyDown( input, { key: 'Enter' } );
+		expect( mockRename ).toHaveBeenCalledWith(
+			props.record,
+			'R&amp;D: a &lt; c'
+		);
+	} );
+
+	it( 'saves nothing when a title with symbols stays the same', () => {
+		renderRow( {
+			record: makePage( {
+				title: { raw: 'R&amp;D', rendered: 'R&amp;D' },
+			} ),
+			autoRenameId: 1,
+		} );
+		const input = screen.getByRole( 'textbox', { name: 'Document title' } );
+		fireEvent.keyDown( input, { key: 'Enter' } );
+		expect( mockRename ).not.toHaveBeenCalled();
+	} );
+
 	it( 'moves on to the document when Enter names a new one', () => {
 		renderRow( { autoRenameId: 1 } );
 		const input = screen.getByRole( 'textbox', { name: 'Document title' } );

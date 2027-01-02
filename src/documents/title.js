@@ -2,6 +2,42 @@ import { decodeEntities } from '@wordpress/html-entities';
 import { __, sprintf } from '@wordpress/i18n';
 
 /**
+ * Returns a title as the text to show. Titles are stored as HTML, so "R&D" can
+ * be saved as "R&amp;D". The result is plain text: render it as text, and never
+ * save it or use it as HTML.
+ *
+ * @param {?Object|string} title Title object from REST, or a stored title.
+ * @return {string} Title text, or an empty string.
+ */
+export function titleText( title ) {
+	return decodeEntities( storedTitle( title ) );
+}
+
+function storedTitle( title ) {
+	return typeof title === 'string'
+		? title
+		: title?.raw || title?.rendered || '';
+}
+
+/**
+ * Returns what to save for a title edited from its `titleText()`. A title stored
+ * with entities keeps them.
+ *
+ * @param {string}         text  Text the person typed.
+ * @param {?Object|string} title Title it replaces.
+ * @return {string} Title to save.
+ */
+export function editedTitle( text, title ) {
+	if ( titleText( title ) === storedTitle( title ) ) {
+		return text;
+	}
+	return text
+		.replace( /&/g, '&amp;' )
+		.replace( /</g, '&lt;' )
+		.replace( />/g, '&gt;' );
+}
+
+/**
  * Resolve a display title from a raw record. Core-data may return title
  * objects, plain strings, or nothing; every sidebar list should fall back to
  * the same `(untitled)` label.
@@ -15,13 +51,13 @@ export function documentTitle( record ) {
 	}
 	const title = record.title;
 	if ( typeof title === 'string' ) {
-		return title.trim() || __( '(untitled)', 'cortext' );
+		return titleText( title ).trim() || __( '(untitled)', 'cortext' );
 	}
 	// The rendered title comes through `the_title`, which turns quotes and
 	// "6x4" into entities.
 	return (
 		decodeEntities( title?.rendered ?? '' ).trim() ||
-		title?.raw?.trim() ||
+		titleText( title ).trim() ||
 		__( '(untitled)', 'cortext' )
 	);
 }
@@ -33,7 +69,7 @@ export function documentTitle( record ) {
  * @return {string} Localized collection label, or an empty string.
  */
 export function collectionHint( doc ) {
-	const collectionTitle = doc?.collection?.title?.trim?.();
+	const collectionTitle = titleText( doc?.collection?.title ).trim();
 	if ( ! collectionTitle ) {
 		return '';
 	}

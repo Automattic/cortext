@@ -9,6 +9,7 @@ import TemplateDeleteDialog from './TemplateDeleteDialog';
 import { useDocumentPeekActions } from './DocumentPeekProvider';
 import { TEMPLATE_POST_TYPE } from '../templates/constants';
 import useTemplateActions from '../templates/useTemplateActions';
+import { titleText } from '../documents/title';
 
 /**
  * Duplicate and Delete in the peek's toolbar, for a template. The copy opens
@@ -68,7 +69,7 @@ export default function TemplatePeekActions( { template, collectionId } ) {
 			/>
 			{ isConfirmingDelete ? (
 				<TemplateDeleteDialog
-					title={ template.title?.raw }
+					title={ titleText( template.title ) }
 					onConfirm={ () => {
 						setIsConfirmingDelete( false );
 						remove();

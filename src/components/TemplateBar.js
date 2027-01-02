@@ -6,6 +6,7 @@ import './TemplateBar.scss';
 
 import DocumentBar from './DocumentBar';
 import DocumentIcon from './DocumentIcon';
+import { titleText } from '../documents/title';
 
 /**
  * The bar over a template, saying what it's a template for.
@@ -29,7 +30,7 @@ export default function TemplateBar( { collection } ) {
 							{ icon ? (
 								<DocumentIcon icon={ icon } size={ 16 } />
 							) : null }
-							{ collection.title?.raw ||
+							{ titleText( collection.title ) ||
 								__( 'Untitled', 'cortext' ) }
 						</span>
 					),

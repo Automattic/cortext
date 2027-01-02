@@ -16,6 +16,7 @@ import {
 	applyInvalidationPack,
 } from '../documents/invalidation';
 import { traitLabel } from '../documents/traits';
+import { titleText } from '../documents/title';
 
 const EMPTY = [];
 
@@ -23,7 +24,7 @@ function toTemplate( record ) {
 	const meta = record.meta ?? {};
 	return {
 		id: record.id,
-		title: record.title?.raw ?? '',
+		title: titleText( record.title ),
 		kind: meta[ TEMPLATE_META_KIND ],
 		collection_id: Number( meta[ TEMPLATE_META_COLLECTION_ID ] ) || null,
 		field_values: meta[ TEMPLATE_META_FIELD_VALUES ] ?? {},
@@ -107,7 +108,7 @@ export function useTemplatesTitles( collectionId = null ) {
 	const name = collection
 		? traitLabel(
 				collection.meta?.cortext_singular_name,
-				collection.title?.raw ?? ''
+				titleText( collection.title )
 		  )
 		: '';
 	if ( ! name ) {

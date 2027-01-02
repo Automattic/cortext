@@ -100,6 +100,7 @@ import {
 } from '../documents/actions';
 import { useActiveEditor } from './ActiveEditorContext';
 import { CollectionColorControl } from './CollectionColor';
+import { titleText } from '../documents/title';
 
 const { Tabs } = unlock( componentsPrivateApis );
 
@@ -504,7 +505,7 @@ export function CollectionSingularNameControl( { postId, postType } ) {
 				label={ label }
 				hideLabelFromVision
 				value={ typed ?? meta?.cortext_singular_name ?? '' }
-				placeholder={ title }
+				placeholder={ titleText( title ) }
 				help={ __(
 					'The name of this collection’s trait, like “Author” for “Authors”.',
 					'cortext'

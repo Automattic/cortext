@@ -8,6 +8,7 @@ import {
 	saveTemplateFieldValues,
 	templateCollectionId,
 } from './actions';
+import { titleText } from '../documents/title';
 
 const EMPTY_VALUES = {};
 const EMPTY_FIELDS = [];
@@ -72,7 +73,7 @@ export default function useTemplateEditing( template ) {
 				? [
 						{
 							id: collection.id,
-							title: collection.title?.raw ?? '',
+							title: titleText( collection.title ),
 							singular_name:
 								collection.meta?.cortext_singular_name ?? '',
 						},

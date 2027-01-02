@@ -42,6 +42,7 @@ import {
 	isWorkspaceLink,
 } from './pasteAs';
 import { countFeature } from '../../usageStats';
+import { titleText } from '../../documents/title';
 
 const LABELS = {
 	mention: __( 'Mention', 'cortext' ),
@@ -231,7 +232,7 @@ export default function PasteAsMenu() {
 				const html = target
 					? getMentionHtml( {
 							id: target.id,
-							title: target.title?.raw,
+							title: titleText( target.title ),
 							url: target.link,
 					  } )
 					: getLinkMentionHtml( url, linkDetails.get( url ) );

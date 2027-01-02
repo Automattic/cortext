@@ -48,6 +48,7 @@ import { canEditRow } from '../documents/readOnly';
 import { DATA_VIEW_LIST_ROW_SELECTOR } from './dataViewItemLookup';
 import { postRowReorder } from './rowsManualOrder';
 import useEdgeScroll from '../hooks/useEdgeScroll';
+import { titleText } from '../documents/title';
 
 const DRAG_ACTIVATION_DISTANCE = 5;
 export const ROW_REORDER_NOTICE_ID = 'cortext-row-reorder-failed';
@@ -102,11 +103,7 @@ const LockablePointerSensor = lockableSensor( PointerSensor );
 const LockableKeyboardSensor = lockableSensor( PageKeyboardSensor );
 
 function rowLabel( row ) {
-	const title = row?.title;
-	if ( typeof title === 'string' ) {
-		return title;
-	}
-	return title?.raw || title?.rendered || __( '(untitled)', 'cortext' );
+	return titleText( row?.title ) || __( '(untitled)', 'cortext' );
 }
 
 function sameRowItems( a, b ) {

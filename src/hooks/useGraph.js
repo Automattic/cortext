@@ -5,10 +5,18 @@ import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import { withColors } from '../components/graph/graphFilters';
 import { useBacklinksInvalidation } from './backlinksInvalidation';
 import { useCollectionRowsInvalidation } from './rowInvalidation';
+import { titleText } from '../documents/title';
 
 export const GRAPH_LINK_TYPES = [ 'mention', 'relation', 'parent' ];
 
 const EMPTY = { nodes: [], edges: [], collections: [], truncated: false };
+
+function withTitleText( items ) {
+	return ( Array.isArray( items ) ? items : [] ).map( ( item ) => ( {
+		...item,
+		title: titleText( item.title ),
+	} ) );
+}
 
 // Loads the graph of links from `GET /cortext/v1/graph`: the whole workspace,
 // or the documents around `center` when one is given. Fetches while `enabled`
@@ -50,11 +58,9 @@ export default function useGraph( {
 					return;
 				}
 				const graph = withColors( {
-					nodes: Array.isArray( data?.nodes ) ? data.nodes : [],
+					nodes: withTitleText( data?.nodes ),
 					edges: Array.isArray( data?.edges ) ? data.edges : [],
-					collections: Array.isArray( data?.collections )
-						? data.collections
-						: [],
+					collections: withTitleText( data?.collections ),
 					truncated: data?.truncated === true,
 				} );
 				// A save that didn't change the links keeps the same graph, so

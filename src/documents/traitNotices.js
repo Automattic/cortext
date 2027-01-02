@@ -5,6 +5,7 @@ import { undoAction } from './actions';
 import { traitLabel } from './traits';
 import { undoTraitChange } from './writeTraits';
 import { siteLocale } from '../utils/siteDate';
+import { titleText } from './title';
 
 export const TRAIT_NOTICE_ID = 'cortext-trait-change';
 
@@ -43,8 +44,8 @@ function addedMessage( picked, response ) {
 			),
 			name,
 			nameOf( extras[ 0 ] ),
-			collection.title,
-			extras[ 0 ].title
+			titleText( collection.title ),
+			titleText( extras[ 0 ].title )
 		);
 	}
 	return sprintf(

@@ -39,6 +39,7 @@ import {
 	subItemDestination,
 	subItemDropDepth,
 } from './subItemDrop';
+import { titleText } from '../documents/title';
 
 const ZONES = [ 'before', 'inside', 'after' ];
 const KEY_DIRECTIONS = {
@@ -58,7 +59,7 @@ function DropPlace( { id } ) {
 }
 
 function rowTitle( row ) {
-	return row?.title?.raw?.trim() || __( '(untitled)', 'cortext' );
+	return titleText( row?.title ).trim() || __( '(untitled)', 'cortext' );
 }
 
 /**
