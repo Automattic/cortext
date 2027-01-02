@@ -49,6 +49,16 @@ describe( 'titleText', () => {
 		[ { rendered: STORED }, SHOWN ],
 		[ SHOWN, SHOWN ],
 		[ '&amp;lt;', '&lt;' ],
+		[ 'R&amp;D', 'R&D' ],
+		[ 'a &lt; b', 'a < b' ],
+		[ 'R&#038;D', 'R&D' ],
+		[ 'R&#x26;D', 'R&D' ],
+		[ 'One &semi; two', 'One ; two' ],
+		// Old entity names also work without the semicolon in HTML.
+		[ 'Sales&regions', 'Sales&regions' ],
+		[ 'Cut&copy', 'Cut&copy' ],
+		[ 'Ideas&notes', 'Ideas&notes' ],
+		[ 'Ideas&notes; plans', 'Ideas&notes; plans' ],
 		[ undefined, '' ],
 		[ { raw: '' }, '' ],
 	] )( 'reads %j as %j', ( title, text ) => {

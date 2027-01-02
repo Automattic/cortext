@@ -10,7 +10,20 @@ import { __, sprintf } from '@wordpress/i18n';
  * @return {string} Title text, or an empty string.
  */
 export function titleText( title ) {
-	return decodeEntities( storedTitle( title ) );
+	return decodeTitle( storedTitle( title ) );
+}
+
+// HTML also reads some old entity names without their semicolon, which would
+// turn "Sales&regions" into "Sales®ions". Only whole entities are decoded.
+function decodeTitle( html ) {
+	return html.replace(
+		/&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);/gi,
+		( entity ) => {
+			const text = decodeEntities( entity );
+			// "&notes;" isn't an entity, but it starts like "&not".
+			return text.length > 1 && text.endsWith( ';' ) ? entity : text;
+		}
+	);
 }
 
 function storedTitle( title ) {
@@ -56,7 +69,7 @@ export function documentTitle( record ) {
 	// The rendered title comes through `the_title`, which turns quotes and
 	// "6x4" into entities.
 	return (
-		decodeEntities( title?.rendered ?? '' ).trim() ||
+		decodeTitle( title?.rendered ?? '' ).trim() ||
 		titleText( title ).trim() ||
 		__( '(untitled)', 'cortext' )
 	);
