@@ -44,8 +44,9 @@ final class MarkdownUpload extends Upload {
 	public const CURRENT_META = '_cortext_markdown_import';
 
 	/** Why a file can't be read. */
-	public const NOT_TEXT  = 'not_text';
-	public const TOO_LARGE = 'too_large';
+	public const NOT_TEXT     = 'not_text';
+	public const TOO_LARGE    = 'too_large';
+	public const NOT_FINISHED = 'not_finished';
 
 	/** Why a file wasn't unpacked: its path leads out of the upload. */
 	public const IS_OUTSIDE = 'outside';
@@ -59,6 +60,7 @@ final class MarkdownUpload extends Upload {
 	private const PLAN    = 'plan.json';
 	private const LOOKED  = 'looked.txt';
 	private const TYPES   = 'types.json';
+	private const READING = 'reading.json';
 
 	/**
 	 * The collections of the upload, by name, once something asks.
@@ -355,10 +357,16 @@ final class MarkdownUpload extends Upload {
 		$types = new EntryTypes( (array) ( $seen['entries'] ?? array() ) );
 		$saved = microtime( true );
 		$count = count( $nodes );
+		// A file still noted as being read took the last request down.
+		$reading = (array) json_decode( $this->read( self::READING ), true );
+		$died    = (array) ( $reading['died'] ?? array() );
+		if ( isset( $reading['node'] ) ) {
+			$died[ $reading['node'] ] = ( $died[ $reading['node'] ] ?? 0 ) + 1;
+		}
 		for ( $i = $first; $i < $count; $i++ ) {
 			$is_late = $i > $first && microtime( true ) >= $deadline;
 			if ( $is_late || microtime( true ) - $saved >= 1 ) {
-				if ( ! $this->keep_types( $i, $types ) ) {
+				if ( ! $this->keep_types( $i, $types ) || ( $is_late && ! $this->note_reading( null, $died ) ) ) {
 					return $this->unpack_failed();
 				}
 				$saved = microtime( true );
@@ -371,6 +379,10 @@ final class MarkdownUpload extends Upload {
 			}
 			$path = (string) $this->path( $nodes[ $i ]['path'] );
 			$why  = '' === $path ? self::NOT_TEXT : ( (int) filesize( $path ) > self::MAX_FILE_BYTES ? self::TOO_LARGE : '' );
+			$why  = '' === $why && ( $died[ $i ] ?? 0 ) >= Importer::MAX_TRIES ? self::NOT_FINISHED : $why;
+			if ( ! $this->note_reading( $i, $died ) ) {
+				return $this->unpack_failed();
+			}
 			$text = '' === $why ? (string) file_get_contents( $path ) : ''; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
 			$why  = '' === $why && ! FileReading::is_text( $text ) ? self::NOT_TEXT : $why;
 			$look = array(
@@ -397,12 +409,31 @@ final class MarkdownUpload extends Upload {
 				return $this->unpack_failed();
 			}
 		}
-		if ( ! $this->keep_types( $count, $types ) ) {
+		if ( ! $this->keep_types( $count, $types ) || ! $this->note_reading( null, $died ) ) {
 			return $this->unpack_failed();
 		}
 		$this->state['status'] = 'ready';
 		$this->save();
 		return true;
+	}
+
+	/**
+	 * Notes which file is about to be read, so a request that dies leaves
+	 * word of it.
+	 *
+	 * @param int|null       $node Node, or null when none is.
+	 * @param array<int,int> $died How many requests each one took down.
+	 */
+	private function note_reading( ?int $node, array $died ): bool {
+		return $this->write(
+			self::READING,
+			(string) wp_json_encode(
+				array(
+					'node' => $node,
+					'died' => $died,
+				)
+			)
+		);
 	}
 
 	/**

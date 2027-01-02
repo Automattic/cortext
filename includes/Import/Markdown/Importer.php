@@ -72,7 +72,7 @@ final class Importer {
 	private const BATCH = 100;
 
 	/** Times something can take the request down before it's left out. */
-	private const MAX_TRIES = 2;
+	public const MAX_TRIES = 2;
 
 	private const PHASES = array( 'match', 'create', 'properties', 'write', 'members' );
 
@@ -435,7 +435,7 @@ final class Importer {
 		$title = '' === $look['title'] ? $node['title'] : $look['title'];
 		if ( '' !== $look['why'] ) {
 			$is_large = MarkdownUpload::TOO_LARGE === $look['why'];
-			$this->lose( Report::UNREADABLE, $node['path'], $is_large ? Report::CAUSE_FILE_TOO_LARGE : Report::CAUSE_FILE_DAMAGED, $is_large ? (string) size_format( MarkdownUpload::MAX_FILE_BYTES ) : '' );
+			$this->lose( Report::UNREADABLE, $node['path'], $is_large ? Report::CAUSE_FILE_TOO_LARGE : Report::CAUSE_FILE_DAMAGED, $is_large ? (string) size_format( MarkdownUpload::MAX_FILE_BYTES ) : $look['why'] );
 			if ( ! $node['holds'] ) {
 				$this->note_made( $index, 0, self::IS_OUT );
 				return false;
@@ -641,6 +641,10 @@ final class Importer {
 			$this->lose( Report::UNREADABLE, $node['path'], Report::CAUSE_FILE_DAMAGED );
 			return false;
 		}
+		if ( ! $this->begin( 'read:' . $index ) ) {
+			$this->lose( Report::SAVE_FAILED, $node['path'], Report::CAUSE_SAVE_ERROR );
+			return false;
+		}
 		list( $data, $body ) = FrontMatter::split( (string) file_get_contents( $file ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
 		if ( $node['collection'] ) {
 			$body = $this->without_members( $index, $body );
@@ -653,31 +657,27 @@ final class Importer {
 			return false;
 		}
 		if ( $is_late ) {
+			unset( $this->progress['tries'][ 'read:' . $index ] );
 			$this->add_left_out( $index, $id, $data );
 			return false;
 		}
 
 		// The files first, one at a time.
-		$uses = array();
-		if ( $this->begin( 'read:' . $index ) ) {
-			$note   = function ( string $name ) use ( $node, &$uses ): ?int {
-				$found = $this->plan->find( $node['path'], $name );
-				if ( null !== $found && 'file' === $found[0] ) {
-					$uses[ $found[1] ] = true;
-				}
-				return null;
-			};
-			$reader = new MarkdownToBlocks( new FileLinks( $note ) );
-			$reader->convert( $body );
-			// What comes next may take the request down; reading it didn't.
-			unset( $this->progress['tries'][ 'read:' . $index ] );
-			$cover = self::cover_name( $data );
-			if ( '' !== $cover ) {
-				$note( $cover );
+		$uses   = array();
+		$note   = function ( string $name ) use ( $node, &$uses ): ?int {
+			$found = $this->plan->find( $node['path'], $name );
+			if ( null !== $found && 'file' === $found[0] ) {
+				$uses[ $found[1] ] = true;
 			}
-		} else {
-			$this->lose( Report::SAVE_FAILED, $node['path'], Report::CAUSE_SAVE_ERROR );
-			return false;
+			return null;
+		};
+		$reader = new MarkdownToBlocks( new FileLinks( $note ) );
+		$reader->convert( $body );
+		// What comes next may take the request down; reading it didn't.
+		unset( $this->progress['tries'][ 'read:' . $index ] );
+		$cover = self::cover_name( $data );
+		if ( '' !== $cover ) {
+			$note( $cover );
 		}
 		foreach ( array_keys( $uses ) as $path ) {
 			$path = (string) $path;

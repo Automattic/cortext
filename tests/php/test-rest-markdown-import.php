@@ -113,7 +113,7 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 				'Vault/Trips/Lisbon.md'     => 'Hello',
 				'Vault/Trips/map.png'       => base64_decode( self::PIXEL ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
 				'Vault/Recipes/Bread.md'    => 'Flour',
-				'Vault/Broken.md'           => "\xFF\xFE\x00B",
+				'Vault/Broken.md'           => "\x00\x01B",
 				'Vault/.obsidian/app.json'  => '{}',
 				'__MACOSX/Vault/._Trips.md' => 'x',
 			)
@@ -447,7 +447,7 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 			array(
 				'notes/In.md'          => "---\ncollections: [Ideas]\n---\nHello",
 				'notes/Two.md'         => 'Hello',
-				'collections/Ideas.md' => "\xFF\xFE\x00B",
+				'collections/Ideas.md' => "\x00\x01B",
 				'collections/Good.md'  => "# Good\n\n- [Two](../notes/Two.md)\n",
 				'export-report.md'     => 'Exported 2 notes',
 			)
@@ -675,22 +675,7 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 	}
 
 	public function test_collections_come_in_without_the_properties(): void {
-		$books = (int) wp_insert_post(
-			array(
-				'post_type'   => Document::POST_TYPE,
-				'post_title'  => 'Club',
-				'post_status' => 'private',
-			)
-		);
-		$field = (int) wp_insert_post(
-			array(
-				'post_type'   => Field::POST_TYPE,
-				'post_title'  => 'Author',
-				'post_status' => 'private',
-			)
-		);
-		update_post_meta( $field, 'type', 'text' );
-		add_post_meta( $books, 'cortext_fields', (string) $field );
+		$books = $this->club();
 
 		$this->import(
 			array(
@@ -793,6 +778,88 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 		$this->assertSame( 'done', $done['status'] );
 		$this->assertContains( 'map.png', $this->report()[ Report::FILE_NOT_COPIED ] );
 		$this->assertStringContainsString( 'data-crtxt-mention', $this->content( $this->document( 'Lisbon' ) ) );
+	}
+
+	public function test_a_file_that_always_ends_the_reading_is_left_out_and_reported(): void {
+		$club   = $this->club();
+		$files  = array(
+			'First.md'  => "---\ntags: [one]\n---\nHello",
+			'Middle.md' => "---\ntraits: [Club]\n---\nHello",
+			'Then.md'   => "---\ntags: [two]\n---\nHello",
+		);
+		$deaths = 0;
+		$die    = static function ( array $caps, string $cap, int $user, array $args ) use ( $club, &$deaths ): array {
+			if ( ( $args[0] ?? 0 ) === $club ) {
+				++$deaths;
+				throw new \RuntimeException( 'Died' );
+			}
+			return $caps;
+		};
+		add_filter( 'map_meta_cap', $die, 10, 4 );
+		$ready = null;
+		for ( $i = 0; null === $ready && $i < 10; $i++ ) {
+			try {
+				$ready = 0 === $i ? $this->upload( $files ) : $this->unpack( $this->request( 'GET', '/current' )->get_data()['id'] )->get_data();
+			} catch ( \RuntimeException $error ) {
+				continue;
+			}
+		}
+		remove_filter( 'map_meta_cap', $die, 10 );
+
+		$this->assertSame( 2, $deaths );
+		$this->assertSame( 'ready', $ready['status'] );
+		$this->assertSame(
+			array(
+				array(
+					'path' => 'Middle.md',
+					'why'  => 'not_finished',
+				),
+			),
+			$ready['summary']['unreadable']
+		);
+		$this->assertSame( 2, $ready['summary']['documents'] );
+		$this->assertSame( 2, $ready['summary']['with_properties'] );
+
+		$this->assertSame( 'done', $this->run_import( $ready['id'] )['status'] );
+		$this->assertSame( array( 'Middle.md' ), $this->report()[ Report::UNREADABLE ] );
+		$this->assertSame( 'not_finished', $this->causes( Report::UNREADABLE )['Middle.md'] );
+		$this->assertSame( 0, $this->document( 'Middle' ) );
+		$this->assertGreaterThan( 0, $this->document( 'Then' ) );
+	}
+
+	public function test_a_file_that_ends_the_request_when_read_again_is_reported(): void {
+		$upload = $this->upload(
+			array(
+				'Idea.md'  => 'Hello',
+				'Other.md' => 'Hello',
+			)
+		);
+		$option = 'cortext_markdown_import_' . $upload['id'];
+		$deaths = 0;
+		// Dies between reading the file and converting its text.
+		$die = function ( array $caps, string $cap, int $user, array $args ) use ( $option, &$deaths ): array {
+			$phase = get_option( $option )['import']['phase'] ?? '';
+			if ( 'edit_post' === $cap && 'write' === $phase && 'Idea' === get_post( $args[0] )->post_title ) {
+				++$deaths;
+				throw new \RuntimeException( 'Died' );
+			}
+			return $caps;
+		};
+		add_filter( 'map_meta_cap', $die, 10, 4 );
+		$done = null;
+		for ( $i = 0; null === $done && $i < 10; $i++ ) {
+			try {
+				$done = $this->run_import( $upload['id'] );
+			} catch ( \RuntimeException $error ) {
+				continue;
+			}
+		}
+		remove_filter( 'map_meta_cap', $die, 10 );
+
+		$this->assertSame( 2, $deaths );
+		$this->assertSame( 'done', $done['status'] );
+		$this->assertSame( array( 'Idea.md' ), $this->report()[ Report::SAVE_FAILED ] );
+		$this->assertStringContainsString( 'Hello', get_post( $this->document( 'Other' ) )->post_content );
 	}
 
 	public function test_a_closed_tab_picks_up_where_it_was(): void {
@@ -1260,6 +1327,29 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 		);
 	}
 
+	/**
+	 * A collection this site has, called Club.
+	 */
+	private function club(): int {
+		$club  = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_title'  => 'Club',
+				'post_status' => 'private',
+			)
+		);
+		$field = (int) wp_insert_post(
+			array(
+				'post_type'   => Field::POST_TYPE,
+				'post_title'  => 'Author',
+				'post_status' => 'private',
+			)
+		);
+		update_post_meta( $field, 'type', 'text' );
+		add_post_meta( $club, 'cortext_fields', (string) $field );
+		return $club;
+	}
+
 	private function request( string $method, string $path, array $params = array() ): WP_REST_Response {
 		$request = new WP_REST_Request( $method, self::ROUTE . $path );
 		foreach ( $params as $name => $value ) {
@@ -1344,6 +1434,10 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 			);
 			$this->assertSame( 200, rest_do_request( $request )->get_status() );
 		}
+		return $this->unpack( $id );
+	}
+
+	private function unpack( string $id ): WP_REST_Response {
 		for ( $i = 0; $i < 200; $i++ ) {
 			$response = $this->request( 'POST', '/' . $id . '/unpack' );
 			if ( 200 !== $response->get_status() || 'ready' === $response->get_data()['status'] ) {
@@ -1499,6 +1593,19 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 			$found[ $reason ] = array_merge( ...array_column( $entry['documents'], 'labels' ) );
 		}
 		return $found;
+	}
+
+	/**
+	 * Why each thing of a reason was lost: the detail of its cause, by its
+	 * name.
+	 *
+	 * @param string $reason Reason.
+	 * @return array<string,string>
+	 */
+	private function causes( string $reason ): array {
+		$reports = get_option( ReportStore::OPTION );
+		$causes  = array_merge( ...array_column( reset( $reports )['skipped'][ $reason ]['documents'], 'causes' ) );
+		return array_column( $causes, 'detail', 'label' );
 	}
 
 	/**

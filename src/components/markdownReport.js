@@ -96,6 +96,8 @@ export function fileWhy( cause, detail = '' ) {
 			return __( 'locked with a password', 'cortext' );
 		case 'outside':
 			return __( 'its path leads out of the folder', 'cortext' );
+		case 'not_finished':
+			return __( 'this site couldn’t finish reading it', 'cortext' );
 		case 'not_text':
 		case 'damaged':
 		case 'file_damaged':
