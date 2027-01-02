@@ -394,7 +394,21 @@ export default function CollectionDataViews( {
 			} ) ),
 		[ availableFields ]
 	);
-	const isRowsLoadingShell = ! rowsResolved && data.length === 0;
+	// Once a view has loaded, a search or a filter without matches is no reason
+	// to start over: the next read would hide the controls in use.
+	const loadedViewKeyRef = useRef( null );
+	useEffect( () => {
+		if ( loadSeq ) {
+			loadedViewKeyRef.current = lastValidPage ? null : viewKey;
+		}
+		// Only a read that lands says the view has loaded. Right after a switch,
+		// `viewKey` is the new view's while the rows are still the old one's.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [ loadSeq ] );
+	const isRowsLoadingShell =
+		! rowsResolved &&
+		data.length === 0 &&
+		( lastValidPage || loadedViewKeyRef.current !== viewKey );
 	// Treat field loading and first-page row loading as one shell state. While
 	// either is still running, hide DataViews chrome and show the rows skeleton
 	// so the user does not see three quick states: generic placeholder, empty
@@ -562,7 +576,7 @@ export default function CollectionDataViews( {
 		[ expandedRowIds, isNested, subItemDepths, toggleRow ]
 	);
 	// DataViews changes its scroll wrapper while loading. For a background row
-	// refresh, keep the painted rows steady; our shell covers the empty load.
+	// refresh, keep the painted rows steady; our shell covers the first load.
 	const showDataViewsLoading = isLoading && dataFiltered.length === 0;
 
 	const dataFilteredInRenderOrder = useMemo(

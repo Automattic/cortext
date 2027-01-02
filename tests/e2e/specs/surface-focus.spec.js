@@ -604,6 +604,60 @@ test.describe( 'Sidebar surface focus', () => {
 		}
 	} );
 
+	test( 'a search without matches keeps the focus while the next one loads', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const title = `Focus search ${ SUFFIX }`;
+		const { collection, row } = await createCollectionFixture(
+			requestUtils,
+			title,
+			true
+		);
+		let release;
+		try {
+			await visitDocument( admin, page, collection );
+			const canvas = editorCanvas( page );
+			const search = canvas.getByRole( 'searchbox', { name: 'Search' } );
+			await search.fill( 'zzz' );
+			await expect( canvas.getByText( 'No results' ) ).toBeVisible( {
+				timeout: READY_TIMEOUT_MS,
+			} );
+
+			// Hold the next read, so there's time to type while it loads.
+			const held = new Promise( ( resolve ) => {
+				release = resolve;
+			} );
+			const isRowsRead = ( url ) =>
+				decodeURIComponent( url.href ).includes( '/cortext/v1/rows' );
+			await page.route( isRowsRead, async ( route ) => {
+				await held;
+				await route.continue();
+			} );
+			const nextRead = page.waitForRequest( ( request ) =>
+				isRowsRead( new URL( request.url() ) )
+			);
+			await page.keyboard.press( 'ControlOrMeta+a' );
+			await page.keyboard.type( 'Focus' );
+			await nextRead;
+
+			await expect( search ).toBeVisible();
+			await page.keyboard.type( ' search' );
+			await expect( search ).toBeFocused();
+			await expect( search ).toHaveValue( 'Focus search' );
+
+			release();
+			await expect(
+				canvas.getByText( `${ title } row`, { exact: true } )
+			).toBeVisible( { timeout: READY_TIMEOUT_MS } );
+		} finally {
+			release?.();
+			await deleteDocument( requestUtils, row );
+			await deleteDocument( requestUtils, collection );
+		}
+	} );
+
 	test( 'a view added to an empty collection keeps the focus on its tab once it loads', async ( {
 		admin,
 		page,
