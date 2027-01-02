@@ -47,7 +47,7 @@ const dialogLabels = {
 
 // The app moves focus on its own (a new document starts a rename, the editor
 // takes the caret), so losing focus doesn't close a step. Only a click
-// elsewhere hides it.
+// elsewhere does.
 const keepOpen = () => {};
 
 // Where the user is: the screen, whether it belongs to Trash or Archived,
@@ -329,19 +329,38 @@ function ShownStep( { step, anchor, onHide } ) {
 	}, [ step, complete ] );
 
 	// Clicking what the step points at counts as having done it, and the next
-	// step can follow on the same screen. A click anywhere else hides the
-	// tour until the next screen.
+	// step can follow on the same screen. A click anywhere else closes the
+	// step too, and holds the rest of the tour until the next screen. A press
+	// that turns into a scroll never becomes a click, so it only hides the
+	// tour until then.
 	useEffect( () => {
 		const onPointerDown = ( event ) => {
 			if ( cardRef.current?.contains( event.target ) ) {
 				return;
 			}
+			const doc = event.target.ownerDocument;
+			// The press can hide the step, so these outlive it: they go with
+			// the click, the scroll or the next press.
+			const press = new window.AbortController();
+			const options = { capture: true, signal: press.signal };
+			const end = ( then ) => () => {
+				press.abort();
+				then?.();
+			};
+			doc.addEventListener(
+				'click',
+				end( () => complete( step.id ) ),
+				options
+			);
+			doc.addEventListener( 'pointercancel', end( onHide ), options );
+			doc.addEventListener( 'pointerdown', end(), options );
+
 			const lit = anchorRef.current?.elements ?? [];
-			if ( lit.some( ( element ) => element.contains( event.target ) ) ) {
-				complete( step.id );
-				return;
+			if (
+				! lit.some( ( element ) => element.contains( event.target ) )
+			) {
+				onHide();
 			}
-			onHide();
 		};
 		// Clicks in an editor canvas stay in its iframe, so listen there too.
 		// Canvases come and go while the step shows, so look for new ones.

@@ -264,12 +264,6 @@ test.describe( 'Guided tour', () => {
 		const traits = step( page, 'Your traits, all lined up' );
 		await expect( traits ).toBeVisible();
 
-		// A click elsewhere only hides the step until the next screen.
-		await page.locator( '.cortext-topbar' ).click();
-		await expect( traits ).toBeHidden();
-		await page.reload();
-		await expect( traits ).toBeVisible( { timeout: 15000 } );
-
 		const saved = page.waitForResponse(
 			( response ) =>
 				response.url().includes( 'cortext/v1/tour' ) && response.ok()
@@ -281,6 +275,39 @@ test.describe( 'Guided tour', () => {
 		await expect( page.locator( '.cortext-traits-pane' ) ).toBeVisible( {
 			timeout: 15000,
 		} );
+		await expect( traits ).toBeHidden();
+	} );
+
+	test( 'closes a step for good when you click away, and keeps the rest', async () => {
+		await openApp( page );
+		await saveTour( page, {
+			off: false,
+			done: allBut( 'create-document', 'traits' ),
+		} );
+		await openApp( page, 'traits' );
+
+		const traits = step( page, 'Your traits, all lined up' );
+		await expect( traits ).toBeVisible();
+
+		const saved = page.waitForResponse(
+			( response ) =>
+				response.url().includes( 'cortext/v1/tour' ) && response.ok()
+		);
+		await page.locator( '.cortext-topbar' ).click();
+		await expect( traits ).toBeHidden();
+		await saved;
+
+		// The step that is left shows on its own screen. Seeing it means the
+		// tour is running, so the closed one had its chance to come back.
+		await openApp( page, String( seededPage.id ) );
+		await expect( step( page, 'Your first document' ) ).toBeVisible();
+
+		await openApp( page, 'traits' );
+		await expect( page.locator( '.cortext-traits-pane h2' ) ).toBeVisible( {
+			timeout: 15000,
+		} );
+		// Longer than a step takes to show once its target is there.
+		await page.waitForTimeout( 1500 );
 		await expect( traits ).toBeHidden();
 	} );
 
@@ -367,7 +394,7 @@ test.describe( 'Guided tour', () => {
 		await expect( traits ).toBeVisible();
 
 		// Opening the palette from the sidebar is a click outside the step,
-		// which hides it for this screen.
+		// which closes it and holds the rest for this screen.
 		await page.locator( '.cortext-sidebar__quick-action--search' ).click();
 		await expect( traits ).toBeHidden();
 		await page.getByPlaceholder( 'Search or run a command' ).fill( 'tour' );
