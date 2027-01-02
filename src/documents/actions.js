@@ -176,10 +176,10 @@ export function undoAction( ctx, run, noticeId ) {
 	];
 }
 
-function refreshAfterMove( ctx ) {
+function refreshAfterMove( ctx, deleted = [] ) {
 	applyInvalidationPack( ctx.invalidateResolution, afterDocumentTrash );
 	notifySidebarTreeChanged();
-	notifyDocumentTrashChanged();
+	notifyDocumentTrashChanged( { deleted } );
 	notifyCollectionRowsChanged();
 }
 
@@ -881,15 +881,13 @@ export async function emptyTrash( ctx ) {
 		ctx,
 		{ noticeId: 'cortext-trash-emptied', message: deletingMessage }
 	);
-	refreshAfterMove( ctx );
-	return {
-		...response,
-		deleted: allParts( response?.deleted, earlier.moved ),
-	};
+	const deleted = allParts( response?.deleted, earlier.moved );
+	refreshAfterMove( ctx, deleted );
+	return { ...response, deleted };
 }
 
 export async function permanentlyDeleteDocument( record, ctx ) {
-	const { response } = await moveDocuments(
+	const { response, earlier } = await moveDocuments(
 		() =>
 			apiFetch( {
 				path: `/cortext/v1/documents/${ record.id }/permanent-delete`,
@@ -902,7 +900,7 @@ export async function permanentlyDeleteDocument( record, ctx ) {
 			doneCode: 'cortext_document_not_found',
 		}
 	);
-	refreshAfterMove( ctx );
+	refreshAfterMove( ctx, allParts( response?.deleted, earlier.moved ) );
 	ctx.createSuccessNotice?.(
 		__( 'Document deleted permanently.', 'cortext' ),
 		{ id: 'cortext-document-delete-success', type: 'snackbar' }

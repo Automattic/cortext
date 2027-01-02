@@ -107,6 +107,7 @@ import useSidebarNavigation from './sidebar/useSidebarNavigation';
 import useSidebarTree, { ROOT_PARENT_ID } from './sidebar/useSidebarTree';
 import DocumentRow, { DocumentRowDragCopy } from './sidebar/DocumentRow';
 import { useDocumentRecordInvalidation } from '../hooks/documentRecordInvalidation';
+import useReturnUri from '../hooks/useReturnUri';
 import MoveDocumentModal from './sidebar/MoveDocumentModal';
 import {
 	isPublicWebAffordancesEnabled,
@@ -333,14 +334,10 @@ export default function Sidebar( {
 	const [ movingRecord, setMovingRecord ] = useState( null );
 	const [ isAppearanceFromSettings, setIsAppearanceFromSettings ] =
 		useState( false );
-	// Back from Settings, Trash or Archived returns to the last view outside
-	// them, however they were opened.
-	const returnUriRef = useRef( null );
-	useEffect( () => {
-		if ( ! isSettingsMode && ! lifecycleState ) {
-			returnUriRef.current = routeUri;
-		}
-	}, [ isSettingsMode, lifecycleState, routeUri ] );
+	const returnUriRef = useReturnUri(
+		routeUri,
+		isSettingsMode || Boolean( lifecycleState )
+	);
 	const {
 		isFavorite,
 		toggle: toggleFavorite,
@@ -364,7 +361,7 @@ export default function Sidebar( {
 			return;
 		}
 		navigate( { to: '/' } );
-	}, [ navigate ] );
+	}, [ navigate, returnUriRef ] );
 	// From Settings, the main area goes back to where you were, so it can
 	// show that page as the preview.
 	const openAppearance = useCallback( () => {
@@ -386,7 +383,14 @@ export default function Sidebar( {
 			asPublished: false,
 			previewTarget: previewUri ? 'page' : 'sample',
 		} );
-	}, [ collapsed, isSettingsMode, navigate, onToggleCollapsed, routeUri ] );
+	}, [
+		collapsed,
+		isSettingsMode,
+		navigate,
+		onToggleCollapsed,
+		returnUriRef,
+		routeUri,
+	] );
 	// Back from Appearance goes where it was opened from. Settings opens
 	// again over the page that was previewed, its own way back.
 	const leaveAppearance = useCallback( () => {

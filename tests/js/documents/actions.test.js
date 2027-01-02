@@ -45,6 +45,7 @@ import {
 	emptyTrash,
 	freezeDocument,
 	moveDocument,
+	permanentlyDeleteDocument,
 	publishDocument,
 	renameDocument,
 	restoreDocument,
@@ -1319,7 +1320,29 @@ describe( 'Trash snackbars', () => {
 		} );
 		expect( response ).toEqual( { deleted: [ 1, 2 ] } );
 		expect( onTrashChanged ).toHaveBeenCalledTimes( 1 );
+		expect( onTrashChanged.mock.calls[ 0 ][ 0 ].detail ).toEqual( {
+			deleted: [ 1, 2 ],
+		} );
 		expectLifecycleInvalidations( ctx );
+	} );
+
+	it( 'says which documents went when deleting one for good', async () => {
+		const onTrashChanged = jest.fn();
+		window.addEventListener( DOCUMENT_TRASH_CHANGED_EVENT, onTrashChanged );
+		apiFetch.mockResolvedValueOnce( { deleted: [ 9, 10 ] } );
+
+		try {
+			await permanentlyDeleteDocument( { id: 9 }, makeCtx() );
+		} finally {
+			window.removeEventListener(
+				DOCUMENT_TRASH_CHANGED_EVENT,
+				onTrashChanged
+			);
+		}
+
+		expect( onTrashChanged.mock.calls[ 0 ][ 0 ].detail ).toEqual( {
+			deleted: [ 9, 10 ],
+		} );
 	} );
 } );
 

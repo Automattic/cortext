@@ -260,6 +260,8 @@ export default function EntityRoute( { history, onOpenSidebar = null } ) {
 		return fallback ? computeDocumentUri( fallback ) : null;
 	}, [ home, pages ] );
 	const isFindingHome = ! hasFoundHome || Boolean( homePath );
+	const isMovingHome =
+		target.kind === 'empty' && hasFoundHome && Boolean( homePath );
 	// The graph mounts the first time it opens and stays, keeping its layout.
 	const [ hasOpenedGraph, setHasOpenedGraph ] = useState( false );
 	useEffect( () => {
@@ -518,15 +520,16 @@ export default function EntityRoute( { history, onOpenSidebar = null } ) {
 		);
 	}, [ targetRowContext ] );
 
+	// On the way home the current pane stays up. Showing the empty one first
+	// would start a view transition that the document's own then cuts short.
 	useLayoutEffect( () => {
-		dispatch( { type: 'TARGET_CHANGED', target } );
-	}, [ target, dispatch ] );
+		if ( ! isMovingHome ) {
+			dispatch( { type: 'TARGET_CHANGED', target } );
+		}
+	}, [ target, isMovingHome, dispatch ] );
 
 	useEffect( () => {
-		if ( target.kind !== 'empty' ) {
-			return;
-		}
-		if ( ! hasFoundHome || ! homePath ) {
+		if ( ! isMovingHome ) {
 			return;
 		}
 
@@ -535,7 +538,7 @@ export default function EntityRoute( { history, onOpenSidebar = null } ) {
 			params: { _splat: homePath },
 			replace: true,
 		} );
-	}, [ target.kind, hasFoundHome, homePath, navigate ] );
+	}, [ isMovingHome, homePath, navigate ] );
 
 	useEffect( () => {
 		if ( target.kind !== 'redirect' ) {
