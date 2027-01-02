@@ -32,7 +32,7 @@ final class DocumentFingerprint {
 
 	public function register_rest_field(): void {
 		register_rest_field(
-			Document::POST_TYPE,
+			array( Document::POST_TYPE, Template::POST_TYPE ),
 			self::REST_FIELD,
 			array(
 				'get_callback' => static function ( array $record ): string {

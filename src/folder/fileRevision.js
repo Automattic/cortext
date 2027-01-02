@@ -22,11 +22,13 @@ export const DOCUMENT_CHANGED_EVENT = 'cortext-document-changed';
 const PARTS = [ 'title', 'content', 'featured_media' ];
 
 const WRITE_METHODS = [ 'POST', 'PUT', 'PATCH' ];
-const DOCUMENT_PATH = /\/wp\/v2\/crtxt_documents\/(\d+)(?:[/?]|$)/;
+const DOCUMENT_PATH =
+	/\/wp\/v2\/crtxt_(?:documents|templates)\/(\d+)(?:[/?]|$)/;
 const AUTOSAVE_PATH = /\/autosaves(?:[/?]|$)/;
 
 /**
- * The id of the document a request saves, or null for any other request.
+ * The id of the document, or the template, a request saves, or null for any
+ * other request.
  *
  * @param {Object} options apiFetch options.
  * @return {number|null} Document id.

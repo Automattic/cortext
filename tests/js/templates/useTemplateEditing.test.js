@@ -1,6 +1,16 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import {
+	createReduxStore,
+	createRegistry,
+	RegistryProvider,
+} from '@wordpress/data';
+import {
+	act,
+	renderHook as renderPlainHook,
+	waitFor,
+} from '@testing-library/react';
 
 jest.mock( '@wordpress/core-data', () => ( {
+	store: 'core',
 	useEntityRecord: jest.fn(),
 } ) );
 jest.mock( '../../../src/hooks/useCollectionFields', () => jest.fn() );
@@ -38,7 +48,42 @@ function rowTemplate( values = {} ) {
 	};
 }
 
+// The template as Core Data has it, and its unsaved edits.
+let registry, stored, edits;
+
+function renderHook( callback, { initialProps } = {} ) {
+	return renderPlainHook( callback, {
+		initialProps,
+		wrapper: ( { children } ) => (
+			<RegistryProvider value={ registry }>{ children }</RegistryProvider>
+		),
+	} );
+}
+
 beforeEach( () => {
+	stored = {};
+	edits = undefined;
+	registry = createRegistry();
+	registry.register(
+		createReduxStore( 'core', {
+			reducer: () => ( {} ),
+			selectors: {
+				getEditedEntityRecord: () => ( {
+					meta: {
+						cortext_template_field_values:
+							edits?.meta.cortext_template_field_values ?? stored,
+					},
+				} ),
+				getEntityRecordNonTransientEdits: () => edits,
+			},
+			actions: {
+				editEntityRecord: ( _kind, _name, _id, next ) => {
+					edits = next;
+					return { type: 'EDIT' };
+				},
+			},
+		} )
+	);
 	useEntityRecord.mockImplementation( ( _kind, _name, id ) => ( {
 		record: id === 210 ? collection : null,
 	} ) );
@@ -103,7 +148,10 @@ describe( 'useTemplateEditing', () => {
 			.mockImplementationOnce(
 				( _id, values ) =>
 					new Promise( ( resolve ) => {
-						finishFirst = () => resolve( { values } );
+						finishFirst = () => {
+							stored = values;
+							resolve( { values } );
+						};
 					} )
 			)
 			.mockImplementation( async ( _id, values ) => ( { values } ) );
@@ -137,10 +185,10 @@ describe( 'useTemplateEditing', () => {
 
 	it( 'saves people with their guests, and a place with its coordinates and address', async () => {
 		const shown = { 'field-1': [ { id: 7, name: 'Ana' } ] };
-		saveTemplateFieldValues.mockImplementation( async ( _id, values ) => ( {
-			values,
-			hydrated: shown,
-		} ) );
+		saveTemplateFieldValues.mockImplementation( async ( _id, values ) => {
+			stored = values;
+			return { values, hydrated: shown };
+		} );
 		const template = rowTemplate();
 		const { result } = renderHook( () => useTemplateEditing( template ) );
 		const { saveRowField } = result.current.mutationContext;
@@ -221,6 +269,30 @@ describe( 'useTemplateEditing', () => {
 			'field-2': 'high',
 		} );
 		expect( result.current.fallbackRecord.meta ).toEqual( {} );
+	} );
+
+	it( 'adds a value to the ones that wait as unsaved edits', async () => {
+		edits = {
+			meta: { cortext_template_field_values: { 'field-1': 'open' } },
+		};
+		const template = rowTemplate( { 'field-1': 'todo' } );
+		const { result } = renderHook( () => useTemplateEditing( template ) );
+
+		await act( async () => {
+			await expect(
+				result.current.mutationContext.saveRowField(
+					123,
+					'field-2',
+					'high'
+				)
+			).rejects.toThrow();
+		} );
+
+		expect( saveTemplateFieldValues ).not.toHaveBeenCalled();
+		expect( edits.meta.cortext_template_field_values ).toEqual( {
+			'field-1': 'open',
+			'field-2': 'high',
+		} );
 	} );
 
 	it( "keeps one template's unsaved values out of the next one", async () => {

@@ -126,7 +126,7 @@ describe( 'RowEditor', () => {
 		window.cortextEditorSettings = {};
 	} );
 
-	it( "shows a template's properties with its defaults, no lock and its blanks", () => {
+	it( "shows a template's properties with its defaults and its blanks", () => {
 		const traits = [ { id: 7, title: 'Tasks' } ];
 		const propertiesRecord = { id: 318, meta: { 'field-1': 'todo' } };
 
@@ -147,7 +147,10 @@ describe( 'RowEditor', () => {
 			} )
 		);
 		expect( usePostLock ).toHaveBeenLastCalledWith(
-			expect.objectContaining( { enabled: false } )
+			expect.objectContaining( {
+				enabled: true,
+				postType: 'crtxt_template',
+			} )
 		);
 		const body = EditorBody.mock.calls.at( -1 )[ 0 ];
 		expect( body.showIdentityActions ).toBe( false );

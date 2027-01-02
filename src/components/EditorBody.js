@@ -2436,7 +2436,7 @@ export default function EditorBody( {
 							postId={ postId }
 							postType={ postType }
 						/>
-						<OpenEditor postId={ postId } />
+						<OpenEditor postId={ postId } postType={ postType } />
 						<HideHeaderBlockKebab
 							postId={ postId }
 							postType={ postType }

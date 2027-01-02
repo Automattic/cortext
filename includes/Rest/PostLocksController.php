@@ -1,6 +1,6 @@
 <?php
 /**
- * REST endpoint for locking Cortext documents.
+ * REST endpoint for locking Cortext documents and templates.
  *
  * @package Cortext
  */
@@ -14,6 +14,8 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Editor\RevisionThrottle;
 use Cortext\PostType\DocumentFingerprint;
 use Cortext\PostType\DocumentWriteGuard;
+use Cortext\PostType\Template;
+use Cortext\Templates;
 use WP_Error;
 use WP_Post;
 use WP_REST_Request;
@@ -75,9 +77,8 @@ final class PostLocksController {
 				continue;
 			}
 
-			$post_id   = absint( $received['post_id'] );
-			$post_type = get_post_type( $post_id );
-			if ( ! $post_type || ! post_type_supports( $post_type, 'cortext-document' ) || ! current_user_can( 'edit_post', $post_id ) ) {
+			$post_id = absint( $received['post_id'] );
+			if ( ! $this->is_lockable( get_post( $post_id ) ) || ! current_user_can( 'edit_post', $post_id ) ) {
 				continue;
 			}
 
@@ -125,12 +126,21 @@ final class PostLocksController {
 						'keep_version' => array(
 							'type'        => 'boolean',
 							'default'     => false,
-							'description' => __( 'Whether to keep the document as it is in its history before it gets replaced.', 'cortext' ),
+							'description' => __( 'Whether to keep the document as it is in its history before it gets replaced. A template, which has no history, is kept as a copy.', 'cortext' ),
 						),
 					),
 				),
 			)
 		);
+	}
+
+	/**
+	 * Whether a post is one that the app locks: a document or a template.
+	 *
+	 * @param WP_Post|null $post Post.
+	 */
+	private function is_lockable( ?WP_Post $post ): bool {
+		return $post && ( Template::POST_TYPE === $post->post_type || post_type_supports( $post->post_type, 'cortext-document' ) );
 	}
 
 	/**
@@ -142,7 +152,7 @@ final class PostLocksController {
 	 */
 	public function can_lock( WP_REST_Request $request ) {
 		$post = get_post( (int) $request->get_param( 'id' ) );
-		if ( ! $post instanceof WP_Post || ! post_type_supports( $post->post_type, 'cortext-document' ) ) {
+		if ( ! $this->is_lockable( $post ) ) {
 			return new WP_Error(
 				'cortext_document_not_found',
 				__( 'Document not found.', 'cortext' ),
@@ -204,11 +214,20 @@ final class PostLocksController {
 			'postLockUtils' => $this->post_lock_utils( $post_id ),
 		);
 
+		$changed = $this->post_if_changed( $post_id, $request );
 		if ( $request->get_param( 'keep_version' ) ) {
-			RevisionThrottle::keep( $post_id );
+			if ( Template::POST_TYPE !== $post->post_type ) {
+				RevisionThrottle::keep( $post_id );
+			} elseif ( ! $changed ) {
+				// One that changed yet again isn't replaced until it's asked for again.
+				$copy = ( new Templates() )->duplicate( $post_id );
+				if ( $copy instanceof WP_Error ) {
+					return $copy;
+				}
+			}
 		}
 
-		return new WP_REST_Response( $data + $this->post_if_changed( $post_id, $request ), 200 );
+		return new WP_REST_Response( $data + $changed, 200 );
 	}
 
 	/**

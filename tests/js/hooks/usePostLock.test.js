@@ -31,10 +31,15 @@ jest.mock( '@wordpress/hooks', () => ( {
 	} ),
 } ) );
 
+jest.mock( '../../../src/templates/actions', () => ( {
+	refreshTemplateLists: jest.fn(),
+} ) );
+
 import apiFetch from '@wordpress/api-fetch';
 import { useDispatch, useRegistry, useSelect } from '@wordpress/data';
 import { createContext, useContext } from '@wordpress/element';
 import usePostLock from '../../../src/hooks/usePostLock';
+import { refreshTemplateLists } from '../../../src/templates/actions';
 
 const HEARTBEAT_KEY = 'cortext-refresh-post-locks';
 
@@ -986,6 +991,72 @@ describe( 'when the document changed elsewhere', () => {
 			expect( mockClearEntityRecordEdits ).toHaveBeenCalled();
 			expect( mockReceiveEntityRecords ).toHaveBeenCalled();
 			expect( result.current.isReadOnly ).toBe( false );
+		} );
+	} );
+
+	describe( 'and it is a template', () => {
+		const KEY = 'cortext_template_field_values';
+		const newerTemplate = {
+			...newer,
+			type: 'crtxt_template',
+			meta: { [ KEY ]: { city: 'Porto', owner: '' } },
+		};
+		const renderTemplate = async () => {
+			const hook = renderHook( () =>
+				usePostLock( { postId: 7, postType: 'crtxt_template' } )
+			);
+			await act( async () => {} );
+			return hook;
+		};
+		beforeEach( () => {
+			refreshTemplateLists.mockClear();
+			coreState.record.meta = { [ KEY ]: { city: 'Lisbon', owner: '' } };
+			apiFetch.mockResolvedValue( {
+				post: newerTemplate,
+				postLock,
+				postLockUtils,
+			} );
+		} );
+
+		it( 'joins two different properties without asking', async () => {
+			coreState.edits = {
+				meta: { [ KEY ]: { city: 'Lisbon', owner: 'Ada' } },
+			};
+			const { result } = await renderTemplate();
+
+			expect( mockEditEntityRecord ).toHaveBeenCalledWith(
+				'postType',
+				'crtxt_template',
+				7,
+				{ meta: { [ KEY ]: { city: 'Porto', owner: 'Ada' } } },
+				{ undoIgnore: true }
+			);
+			expect( result.current ).toMatchObject( {
+				hasConflict: false,
+				isReadOnly: false,
+			} );
+			expect( refreshTemplateLists ).not.toHaveBeenCalled();
+		} );
+
+		it( 'asks about the same property, and lists the copy of the other version', async () => {
+			coreState.edits = {
+				meta: { [ KEY ]: { city: 'Braga', owner: '' } },
+			};
+			const { result } = await renderTemplate();
+			expect( result.current.hasConflict ).toBe( true );
+
+			apiFetch.mockResolvedValue( { postLock, postLockUtils } );
+			await act( () => result.current.keepUnsavedChanges() );
+
+			expect( mockEditEntityRecord ).toHaveBeenCalledWith(
+				'postType',
+				'crtxt_template',
+				7,
+				{ meta: { [ KEY ]: { city: 'Braga', owner: '' } } },
+				{ undoIgnore: true }
+			);
+			expect( refreshTemplateLists ).toHaveBeenCalledTimes( 1 );
+			expect( result.current.hasConflict ).toBe( false );
 		} );
 	} );
 } );

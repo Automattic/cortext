@@ -12,7 +12,9 @@ import {
 	isUnansweredSave,
 	noteUpToDate,
 } from '../folder/openEditors';
-import rebaseEdits from './rebaseEdits';
+import { refreshTemplateLists } from '../templates/actions';
+import { TEMPLATE_POST_TYPE } from '../templates/constants';
+import rebaseEdits, { canJoinEdits } from './rebaseEdits';
 
 const POST_LOCK_HEARTBEAT_NUDGE_MS = 5000;
 // Matches PostLocksController::HEARTBEAT_KEY. Core's `wp-refresh-post-lock`
@@ -330,6 +332,42 @@ export default function usePostLock( {
 		[ registry ]
 	);
 
+	// Puts the unsaved changes on top of a newer version of the document.
+	const putEditsOn = useCallback(
+		( post ) => {
+			const edits = readRebasedEdits( post );
+			receiveEntityRecords(
+				'postType',
+				post.type,
+				[ post ],
+				undefined,
+				true
+			);
+			if ( edits.meta ) {
+				editEntityRecord(
+					'postType',
+					post.type,
+					post.id,
+					{ meta: edits.meta },
+					{ undoIgnore: true }
+				);
+			}
+			if ( ! ( 'content' in edits ) ) {
+				// The text wasn't changed here, so it shows the newer one.
+				editEntityRecord(
+					'postType',
+					post.type,
+					post.id,
+					{ blocks: undefined, content: undefined },
+					{ undoIgnore: true }
+				);
+			}
+			noteUpToDate( registry, post.id );
+			setNewerPost( null );
+		},
+		[ editEntityRecord, readRebasedEdits, receiveEntityRecords, registry ]
+	);
+
 	const acquireLock = useCallback(
 		async ( { force = false, replacing = null, isQuiet = false } = {} ) => {
 			if ( ! enabled || ! postId ) {
@@ -400,9 +438,7 @@ export default function usePostLock( {
 				}
 				setCheckedPostId( postId );
 				if ( response?.post ) {
-					const hasUnsavedChanges =
-						Object.keys( readRebasedEdits( response.post ) )
-							.length > 0;
+					const edits = readRebasedEdits( response.post );
 					if ( isUnansweredSave( registry, response.post ) ) {
 						// Nobody else changed it.
 						receiveEntityRecords(
@@ -414,10 +450,18 @@ export default function usePostLock( {
 						);
 						noteUpToDate( registry, postId );
 						setNewerPost( null );
-					} else if ( hasUnsavedChanges ) {
-						setNewerPost( response.post );
-					} else {
+					} else if ( Object.keys( edits ).length === 0 ) {
 						receiveNewerPost( response.post );
+					} else if (
+						canJoinEdits(
+							edits,
+							getEditedFrom( registry, postId ),
+							response.post
+						)
+					) {
+						putEditsOn( response.post );
+					} else {
+						setNewerPost( response.post );
 					}
 				} else if ( ! replacing ) {
 					setNewerPost( null );
@@ -449,6 +493,7 @@ export default function usePostLock( {
 			enabled,
 			postId,
 			postType,
+			putEditsOn,
 			readRebasedEdits,
 			receiveEntityRecords,
 			receiveNewerPost,
@@ -465,50 +510,20 @@ export default function usePostLock( {
 	);
 
 	// Puts the unsaved changes on top of the newer document, once History has
-	// a version of it that later saves won't replace.
+	// a version of it that later saves won't replace. Of a template, the server
+	// makes a copy instead.
 	const keepUnsavedChanges = useCallback( async () => {
 		const response = await acquireLock( { replacing: newerPost } );
 		// Failed, or changed yet again, which asks again.
 		if ( ! response?.postLock || response.post ) {
 			return;
 		}
-		const edits = readRebasedEdits( newerPost );
-		receiveEntityRecords(
-			'postType',
-			newerPost.type,
-			[ newerPost ],
-			undefined,
-			true
-		);
-		if ( edits.meta ) {
-			editEntityRecord(
-				'postType',
-				newerPost.type,
-				newerPost.id,
-				{ meta: edits.meta },
-				{ undoIgnore: true }
-			);
+		putEditsOn( newerPost );
+		if ( newerPost.type === TEMPLATE_POST_TYPE ) {
+			// The other version is a template of its own now.
+			refreshTemplateLists();
 		}
-		if ( ! ( 'content' in edits ) ) {
-			// The text wasn't changed here, so it shows the newer one.
-			editEntityRecord(
-				'postType',
-				newerPost.type,
-				newerPost.id,
-				{ blocks: undefined, content: undefined },
-				{ undoIgnore: true }
-			);
-		}
-		noteUpToDate( registry, newerPost.id );
-		setNewerPost( null );
-	}, [
-		acquireLock,
-		editEntityRecord,
-		newerPost,
-		readRebasedEdits,
-		receiveEntityRecords,
-		registry,
-	] );
+	}, [ acquireLock, newerPost, putEditsOn ] );
 	const discardUnsavedChanges = useCallback(
 		() => receiveNewerPost( newerPost ),
 		[ newerPost, receiveNewerPost ]

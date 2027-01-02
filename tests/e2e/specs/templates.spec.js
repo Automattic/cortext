@@ -17,6 +17,21 @@ async function deleteIfCreated( requestUtils, path ) {
 	}
 }
 
+// Opens a template in the peek, and waits until it can be edited: the editor
+// checks first that nobody else has it open.
+async function openTemplateInPeek( page, templateId, open ) {
+	const lock = page.waitForResponse( ( response ) =>
+		decodeURIComponent( response.url() ).includes(
+			`/documents/${ templateId }/lock`
+		)
+	);
+	await open();
+	await lock;
+	await expect(
+		page.locator( '.cortext-row-detail .cortext-canvas__locked[inert]' )
+	).toHaveCount( 0 );
+}
+
 test.describe( 'Templates', () => {
 	test( 'instantiates page and row templates as snapshots', async ( {
 		requestUtils,
@@ -233,10 +248,12 @@ test.describe( 'Templates', () => {
 					.locator( '.cortext-templates-manager' )
 					.locator( '.cortext-templates-list__excerpt' )
 			).toHaveText( 'Steps to reproduce' );
-			await page
-				.locator( '.cortext-templates-manager' )
-				.getByRole( 'button', { name: templateTitle, exact: true } )
-				.click();
+			await openTemplateInPeek( page, fixture.templateId, () =>
+				page
+					.locator( '.cortext-templates-manager' )
+					.getByRole( 'button', { name: templateTitle, exact: true } )
+					.click()
+			);
 			const peek = page.locator( '.cortext-row-detail' );
 			await expect(
 				peek.locator( '.cortext-template-bar' )
@@ -468,7 +485,7 @@ test.describe( 'Templates', () => {
 			await page
 				.getByRole( 'menuitem', { name: 'Manage templates…' } )
 				.click();
-			await openFromList();
+			await openTemplateInPeek( page, fixture.templateId, openFromList );
 			await expect( page ).toHaveURL(
 				new RegExp( `peek=${ rowPeek }&peek=${ templatePeek }` )
 			);

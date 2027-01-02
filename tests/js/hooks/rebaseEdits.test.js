@@ -1,4 +1,4 @@
-import rebaseEdits from '../../../src/hooks/rebaseEdits';
+import rebaseEdits, { canJoinEdits } from '../../../src/hooks/rebaseEdits';
 
 const base = {
 	title: { raw: 'Title' },
@@ -48,5 +48,49 @@ describe( 'rebaseEdits', () => {
 		expect(
 			rebaseEdits( { content, title: 'My title' }, base, latest )
 		).toEqual( { title: 'My title' } );
+	} );
+} );
+
+describe( 'a template', () => {
+	const KEY = 'cortext_template_field_values';
+	const withValues = ( values, rest = {} ) => ( {
+		title: { raw: 'Trip' },
+		content: { raw: 'Old' },
+		meta: { icon: '', [ KEY ]: values },
+		...rest,
+	} );
+	const before = withValues( { city: 'Lisbon', owner: '' } );
+	const after = withValues( { city: 'Porto', owner: '' } );
+	const edit = ( values ) => ( { meta: { icon: '', [ KEY ]: values } } );
+
+	it( 'joins the values changed here with the ones changed elsewhere', () => {
+		const edits = rebaseEdits(
+			edit( { city: 'Lisbon', owner: 'Ada' } ),
+			before,
+			after
+		);
+		expect( edits ).toEqual( edit( { city: 'Porto', owner: 'Ada' } ) );
+		expect( canJoinEdits( edits, before, after ) ).toBe( true );
+	} );
+
+	it( 'asks about a value that both changed', () => {
+		const edits = rebaseEdits(
+			edit( { city: 'Braga', owner: 'Ada' } ),
+			before,
+			after
+		);
+		expect( edits ).toEqual( edit( { city: 'Braga', owner: 'Ada' } ) );
+		expect( canJoinEdits( edits, before, after ) ).toBe( false );
+	} );
+
+	it( 'asks about the text, the title and any other meta', () => {
+		for ( const edits of [
+			{ content: 'Mine' },
+			{ title: 'Mine' },
+			{ meta: { ...after.meta, icon: 'star' } },
+			{ ...edit( { city: 'Porto', owner: 'Ada' } ), content: 'Mine' },
+		] ) {
+			expect( canJoinEdits( edits, before, after ) ).toBe( false );
+		}
 	} );
 } );

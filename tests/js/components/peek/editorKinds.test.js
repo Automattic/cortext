@@ -99,11 +99,10 @@ describe( 'template save bridge', () => {
 		useDispatch.mockReturnValue( { resetPost: jest.fn() } );
 	} );
 
-	it( 'edits templates, without a lock or their own icon', () => {
+	it( 'edits templates, without their own icon', () => {
 		expect( getPeekEditorKind( 'crtxt_template' ) ).toBe(
 			TEMPLATE_PEEK_EDITOR_KIND
 		);
-		expect( TEMPLATE_PEEK_EDITOR_KIND.usesPostLock ).toBe( false );
 		expect( TEMPLATE_PEEK_EDITOR_KIND.showIdentityActions ).toBe( false );
 	} );
 
