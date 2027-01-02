@@ -132,6 +132,7 @@ import { toDataViewId, toRecordId } from '../hooks/fieldIds';
 import { warnBeforeLeaving } from '../utils/leaveWarning';
 import useCollectionRows from '../hooks/useCollectionRows';
 import useSubItemRows from '../hooks/useSubItemRows';
+import { wasFieldAddedHere } from '../hooks/addedFields';
 import { selectSubItemsSettings } from '../hooks/useSubItemsSwitch';
 import { SubItemsViewOption } from './SubItemsSwitch';
 import { canNestView, settleFromTheTop } from './subItems';
@@ -2208,8 +2209,14 @@ export default function CollectionDataViews( {
 		knownFieldIdsRef.current = validIds;
 
 		if ( normalized !== currentView ) {
+			const showsAddedField = normalized.fields.some(
+				( id ) =>
+					previouslyKnown &&
+					! previouslyKnown.has( id ) &&
+					wasFieldAddedHere( id )
+			);
 			onChangeViewRef.current( normalized, {
-				automatic: ! pendingRevealFieldId,
+				automatic: ! pendingRevealFieldId && ! showsAddedField,
 			} );
 		}
 	}, [

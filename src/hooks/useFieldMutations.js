@@ -3,6 +3,8 @@ import { select, useDispatch } from '@wordpress/data';
 import apiFetch from '@wordpress/api-fetch';
 
 import { runAbility } from '../abilities/runAbility';
+import { rememberAddedField } from './addedFields';
+import { toDataViewId } from './fieldIds';
 import { elementsFromOptions } from './optionElements';
 import { countFeature } from '../usageStats';
 
@@ -58,6 +60,7 @@ export function useCreateField( collectionId ) {
 					type,
 					...settings,
 				} );
+				rememberAddedField( toDataViewId( result?.id ) );
 				invalidate( collectionId );
 				if ( type === 'formula' || type === 'relation' ) {
 					countFeature( type );
@@ -87,6 +90,7 @@ export function useDuplicateField( collectionId ) {
 					path: `/cortext/v1/collections/${ collectionId }/fields/${ sourceRecordId }/duplicate`,
 					method: 'POST',
 				} );
+				rememberAddedField( toDataViewId( result?.id ) );
 				invalidate( collectionId );
 				return result;
 			} catch ( apiError ) {
