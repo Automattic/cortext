@@ -49,15 +49,32 @@ export default function AppearanceProvider( { children } ) {
 	);
 }
 
-// What sits on the sidebar's color, the sidebar and the preview bar, gets
-// WordPress's controls derived from that color, not the document's: a
-// palette can pair a black sidebar with a blue document.
-export function SidebarThemeProvider( { children } ) {
-	const { color, corners } = useThemeSettings( '--cortext-sidebar-surface' );
+// Gives what sits on another surface WordPress's controls derived from that
+// surface's color, not the document's.
+function SurfaceThemeProvider( { surface, children } ) {
+	const { color, corners } = useThemeSettings( surface );
 	return (
 		<ThemeProvider color={ color } cornerRadius={ corners }>
 			{ children }
 		</ThemeProvider>
+	);
+}
+
+// A palette can pair a black sidebar with a blue document.
+export function SidebarThemeProvider( { children } ) {
+	return (
+		<SurfaceThemeProvider surface="--cortext-sidebar-surface">
+			{ children }
+		</SurfaceThemeProvider>
+	);
+}
+
+// The switches around the app's preview, each on its own light or dark fill.
+export function BackdropThemeProvider( { children } ) {
+	return (
+		<SurfaceThemeProvider surface="--cortext-backdrop-raised">
+			{ children }
+		</SurfaceThemeProvider>
 	);
 }
 

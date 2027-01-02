@@ -1,13 +1,6 @@
-import {
-	act,
-	fireEvent,
-	render,
-	screen,
-	waitFor,
-} from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import EmptyState from '../../../src/router/EmptyState';
-import { updateAppearanceState } from '../../../src/theming/appearanceStore';
 
 const mockNavigate = jest.fn();
 const mockSeed = jest.fn();
@@ -31,11 +24,6 @@ jest.mock( '../../../src/documents/actions', () => ( {
 	useCreateDocument: () => mockCreate,
 } ) );
 
-jest.mock( '../../../src/components/appearance/SamplePage', () => ( {
-	__esModule: true,
-	default: () => <p>Field notes</p>,
-} ) );
-
 describe( 'EmptyState', () => {
 	beforeEach( () => {
 		mockCanManageSettings = true;
@@ -48,19 +36,6 @@ describe( 'EmptyState', () => {
 			screen.queryByText( 'How would you like to start?' )
 		).toBeNull();
 		expect( screen.queryByText( 'Choose something to edit.' ) ).toBeNull();
-	} );
-
-	it( 'shows the sample page while the first visit’s setup is open', async () => {
-		updateAppearanceState( { isWelcoming: true } );
-		render( <EmptyState isWorkspaceEmpty /> );
-		expect( await screen.findByText( 'Field notes' ) ).toBeVisible();
-		expect( screen.queryByRole( 'button' ) ).toBeNull();
-
-		act( () => updateAppearanceState( { isWelcoming: false } ) );
-		expect( screen.queryByText( 'Field notes' ) ).toBeNull();
-		expect(
-			screen.getByRole( 'button', { name: 'Start blank' } )
-		).toBeVisible();
 	} );
 
 	it( 'looks at the choice under the pointer or with the focus', () => {

@@ -48,110 +48,19 @@
 	animation: cortext-tour-fade 0.2s ease-out;
 }
 
-.cortext-onboarding {
+// The first visit's setup, in the panel of the app's preview.
+.cortext-app-preview.is-for-welcome {
 	--cortext-brand-mark-surface: var(--cortext-shell-surface);
 
-	display: flex;
-	flex-direction: column;
-	pointer-events: auto;
-	background: var(--cortext-shell-surface);
-	color: var(--cortext-text);
-	font-size: 13px;
-	line-height: 1.5;
-	text-wrap: pretty;
-	outline: none;
-
-	// Core controls take the shell's colors, as they do in the tour's cards.
-	--wp-components-color-background: var(--cortext-shell-surface);
-	--wp-components-color-foreground: var(--cortext-text-strong);
-	--wp-components-color-gray-100: var(--cortext-state-selected);
-	--wp-components-color-gray-300: var(--cortext-chrome-border);
-	--wp-components-color-gray-400: var(--cortext-text-muted);
-	--wp-components-color-gray-700: var(--cortext-text-muted);
-
 	&.is-beside {
-		position: fixed;
-		inset-block: 0;
-		inset-inline-start: 0;
-		box-sizing: border-box;
-		width: var(--cortext-onboarding-width);
-		border-inline-end: 1px solid var(--cortext-chrome-border);
-		animation: cortext-tour-fade 0.2s ease-out;
-	}
-}
 
-// While the setup is open, the app is a small copy of the whole window in the
-// room that's left. It keeps its full layout and only its drawing is scaled, so
-// growing back moves nothing inside it.
-.cortext-root[data-onboarding] {
-	--cortext-onboarding-width: 0px;
-	--cortext-onboarding-margin: 12px;
-	// Small enough for a document's text to show under its cover, over the panel.
-	--cortext-onboarding-scale: 0.6;
-	--cortext-onboarding-leave: 360ms cubic-bezier(0.2, 0, 0, 1);
-
-	background: var(--cortext-sidebar-surface);
-
-	// The looks fit in one row here, so the panel is lower.
-	@media (min-width: 600px) {
-		--cortext-onboarding-scale: 0.7;
-	}
-
-	.cortext-shell {
-		overflow: clip;
-		border-radius: 16px;
-		box-shadow: 0 0 0 1px var(--cortext-chrome-border), 0 12px 40px var(--cortext-shadow-color);
-		transform: translateY(var(--cortext-onboarding-margin)) scale(var(--cortext-onboarding-scale));
-		transform-origin: center top;
-	}
-}
-
-.cortext-root[data-onboarding="beside"] {
-	--cortext-onboarding-width: 440px;
-	--cortext-onboarding-margin: 24px;
-	// The share of the window's width that the room beside the setup takes.
-	--cortext-onboarding-scale: tan(atan2(calc(100vw - var(--cortext-onboarding-width) - 2 * var(--cortext-onboarding-margin)), 100vw));
-	--cortext-onboarding-leave: 420ms cubic-bezier(0.2, 0, 0, 1);
-
-	@media (max-width: 1199px) {
-		--cortext-onboarding-width: 380px;
-	}
-
-	@media (max-height: 480px) {
-		--cortext-onboarding-width: 50vw;
-		--cortext-onboarding-margin: 16px;
-	}
-
-	.cortext-shell {
-		transform: translateX(-24px) scale(var(--cortext-onboarding-scale));
-		transform-origin: right center;
-
-		@media (max-height: 480px) {
-			transform: translateX(-16px) scale(var(--cortext-onboarding-scale));
+		.cortext-app-preview__scroll {
+			padding: 32px 32px 24px;
 		}
-	}
-}
 
-// Leaving the setup, the app grows to fill the window as the setup moves aside.
-.cortext-root[data-onboarding][data-onboarding-leaving] .cortext-shell {
-	border-radius: 0;
-	box-shadow: 0 0 0 1px transparent, 0 12px 40px transparent;
-	transform: none;
-}
-
-// An empty site goes from the sample to its first choices.
-.cortext-root[data-onboarding-leaving] .cortext-canvas__empty {
-	animation: cortext-tour-fade 0.2s ease-out;
-}
-
-.cortext-onboarding__scroll {
-	flex: 1 1 auto;
-	min-height: 0;
-	overflow-y: auto;
-	overscroll-behavior: contain;
-
-	.is-beside > & {
-		padding: 32px 32px 24px;
+		.cortext-app-preview__actions {
+			padding: 16px 32px 32px;
+		}
 	}
 }
 
@@ -202,23 +111,12 @@
 	color: var(--cortext-text-muted);
 }
 
-.cortext-onboarding__actions {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 12px;
-
-	.is-beside > & {
-		padding: 16px 32px 32px;
-	}
-}
-
 .cortext-onboarding__nav {
 	display: flex;
 	gap: 8px;
 }
 
-.cortext-onboarding .cortext-onboarding__later.components-button {
+.cortext-app-preview .cortext-onboarding__later.components-button {
 	color: var(--cortext-text-muted);
 	text-decoration: none;
 
@@ -231,9 +129,9 @@
 // A phone on its side: the same short version as the panel, in the column.
 @media (max-height: 480px) {
 
-	.cortext-onboarding.is-beside {
+	.cortext-app-preview.is-for-welcome.is-beside {
 
-		.cortext-onboarding__scroll {
+		.cortext-app-preview__scroll {
 			padding: 16px 16px 16px max(16px, env(safe-area-inset-left));
 		}
 
@@ -250,31 +148,20 @@
 			margin-top: 16px;
 		}
 
-		.cortext-onboarding__actions {
+		.cortext-app-preview__actions {
 			padding: 8px 16px max(8px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 		}
 
-		.cortext-onboarding__actions .components-button {
+		.cortext-app-preview__actions .components-button {
 			min-height: 44px;
 		}
 	}
 }
 
-// The panel under the app. `Drawer` draws and moves it; this gives it the
-// app's colors and pace.
-.cortext-onboarding.is-below {
-	// Over everything in the app, as the rest of the tour.
-	z-index: 100000;
-	max-width: 640px;
-	max-height: 64dvh;
-	margin-inline: auto;
-	border: 0 solid var(--cortext-chrome-border);
-	border-block-start-width: 1px;
-	box-shadow: 0 -8px 32px var(--cortext-shadow-color);
-	font-family: var(--cortext-shell-font-family);
-	-webkit-tap-highlight-color: transparent;
+// Under the app there is less room.
+.cortext-app-preview.is-for-welcome.is-below {
 
-	.cortext-onboarding__scroll {
+	.cortext-app-preview__scroll {
 		padding: 16px max(16px, env(safe-area-inset-right)) 16px max(16px, env(safe-area-inset-left));
 	}
 
@@ -299,19 +186,13 @@
 		gap: 12px;
 	}
 
-	.cortext-onboarding__actions {
+	.cortext-app-preview__actions {
 		padding: 8px max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 	}
 
 	// Room for fingers.
-	.cortext-onboarding__actions .components-button {
+	.cortext-app-preview__actions .components-button {
 		min-height: 44px;
-	}
-
-	button,
-	label {
-		touch-action: manipulation;
-		user-select: none;
 	}
 
 	// One row of looks where they fit, so less of the app is covered.
@@ -470,47 +351,7 @@
 	opacity: 1;
 }
 
-@media not (prefers-reduced-motion) {
-
-	.cortext-onboarding.is-below {
-		transition-duration: 260ms;
-
-		// As the app over it grows.
-		&[data-ending-style] {
-			box-shadow: none;
-			transition:
-				transform 360ms cubic-bezier(0.2, 0, 0, 1),
-				box-shadow 360ms cubic-bezier(0.2, 0, 0, 1);
-		}
-	}
-
-	.cortext-root[data-onboarding-leaving] {
-
-		.cortext-shell {
-			transition:
-				transform var(--cortext-onboarding-leave),
-				border-radius var(--cortext-onboarding-leave),
-				box-shadow var(--cortext-onboarding-leave);
-		}
-
-		.cortext-onboarding.is-beside {
-			transform: translateX(-100%);
-			transition: transform var(--cortext-onboarding-leave);
-		}
-	}
-}
-
 @media (prefers-reduced-motion: reduce) {
-
-	.cortext-onboarding.is-below {
-		transition: opacity 120ms linear;
-
-		&[data-starting-style],
-		&[data-ending-style] {
-			transform: none;
-			opacity: 0;
-		}
-	}
 
 	.cortext-tour__spotlight,
 	.cortext-tour__spotlight.is-gliding {
@@ -518,21 +359,7 @@
 	}
 
 	.cortext-tour__centered,
-	.cortext-onboarding,
 	.cortext-onboarding__page {
 		animation: none;
-	}
-
-	// The app shows in its place at once, as the setup fades.
-	.cortext-root[data-onboarding-leaving] {
-
-		.cortext-shell {
-			animation: cortext-tour-fade 120ms linear;
-		}
-
-		.cortext-onboarding.is-beside {
-			opacity: 0;
-			transition: opacity 120ms linear;
-		}
 	}
 }

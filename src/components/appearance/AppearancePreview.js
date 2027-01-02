@@ -21,6 +21,7 @@ import { parseTarget } from '../../router/entityRouteReducer';
 import { isPublicWebAffordancesEnabled } from '../../settings';
 import { updateAppearanceState } from '../../theming/appearanceStore';
 import { styleLabel } from '../../theming/looks';
+import PreviewSwitch from '../app-preview/PreviewSwitch';
 import { colorSchemeOptions, moonIcon, sunIcon } from '../colorSchemeOptions';
 
 const SamplePage = lazy( () => import( './SamplePage' ) );
@@ -130,27 +131,7 @@ export default function AppearancePreview() {
 				}` }
 			>
 				<div className="cortext-appearance-preview__start">
-					{ inSiteTheme ? null : (
-						<ToggleGroupControl
-							label={ __( 'Preview', 'cortext' ) }
-							hideLabelFromVision
-							value={ store.previewTarget }
-							onChange={ ( previewTarget ) =>
-								updateAppearanceState( { previewTarget } )
-							}
-							size="__unstable-large"
-							__nextHasNoMarginBottom
-						>
-							<ToggleGroupControlOption
-								value="page"
-								label={ __( 'This page', 'cortext' ) }
-							/>
-							<ToggleGroupControlOption
-								value="sample"
-								label={ __( 'Sample', 'cortext' ) }
-							/>
-						</ToggleGroupControl>
-					) }
+					{ inSiteTheme ? null : <PreviewSwitch /> }
 				</div>
 				<p className="cortext-appearance-preview__who">
 					<span

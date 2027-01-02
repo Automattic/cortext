@@ -108,6 +108,10 @@
 		align-items: center;
 		align-self: center;
 		gap: $grid-unit-10;
+
+		&[hidden] {
+			display: none;
+		}
 	}
 }
 

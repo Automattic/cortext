@@ -1,7 +1,17 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from '@testing-library/react';
 import apiFetch from '@wordpress/api-fetch';
 
-import { getAppearanceState } from '../../../src/theming/appearanceStore';
+import {
+	getAppearanceState,
+	isSampleShown,
+	updateAppearanceState,
+} from '../../../src/theming/appearanceStore';
 import Onboarding from '../../../src/tour/Onboarding';
 
 jest.mock( '@wordpress/api-fetch', () => ( {
@@ -44,9 +54,27 @@ function screenIs( { wide } ) {
 	} );
 }
 
+window.ResizeObserver = class {
+	observe() {}
+	unobserve() {}
+	disconnect() {}
+};
+
 const { matchMedia } = window;
 
-beforeEach( () => screenIs( { wide: true } ) );
+// Waits for the switch over the app, which settles after the first render.
+async function open( onFinish = jest.fn() ) {
+	let view;
+	await act( async () => {
+		view = render( <Onboarding onFinish={ onFinish } /> );
+	} );
+	return view;
+}
+
+beforeEach( () => {
+	screenIs( { wide: true } );
+	updateAppearanceState( { hasNothingToPreview: false } );
+} );
 
 afterEach( () => {
 	window.matchMedia = matchMedia;
@@ -59,7 +87,7 @@ afterEach( () => {
 it( 'goes from the look to usage statistics, and back', async () => {
 	settings();
 	const onFinish = jest.fn();
-	render( <Onboarding onFinish={ onFinish } /> );
+	await open( onFinish );
 
 	expect(
 		screen.getByRole( 'dialog', { name: 'Welcome to Cortext' } )
@@ -93,9 +121,9 @@ it( 'goes from the look to usage statistics, and back', async () => {
 	expect( mockSaveUsageStats ).toHaveBeenCalledWith( false );
 } );
 
-it( 'leaves usage statistics out for whoever can’t or needn’t choose', () => {
+it( 'leaves usage statistics out for whoever can’t or needn’t choose', async () => {
 	settings( { manageOptions: false } );
-	const { unmount } = render( <Onboarding onFinish={ jest.fn() } /> );
+	const { unmount } = await open();
 	expect( screen.queryByText( 'Step 1 of 2' ) ).toBeNull();
 	expect(
 		screen.getByRole( 'button', { name: 'Get started' } )
@@ -103,18 +131,18 @@ it( 'leaves usage statistics out for whoever can’t or needn’t choose', () =>
 	unmount();
 
 	settings( { decided: true } );
-	render( <Onboarding onFinish={ jest.fn() } /> );
+	await open();
 	expect(
 		screen.getByRole( 'button', { name: 'Get started' } )
 	).toBeVisible();
 } );
 
-it( 'keeps the app behind it out of reach until it closes', () => {
+it( 'keeps the app behind it out of reach until it closes', async () => {
 	settings();
 	const shell = document.createElement( 'div' );
 	shell.className = 'cortext-shell';
 	document.body.append( shell );
-	const { unmount } = render( <Onboarding onFinish={ jest.fn() } /> );
+	const { unmount } = await open();
 	expect( shell.inert ).toBe( true );
 	unmount();
 	expect( shell.inert ).toBe( false );
@@ -124,7 +152,7 @@ it( 'keeps the app behind it out of reach until it closes', () => {
 it( 'can be left for later from any step', async () => {
 	settings();
 	const onFinish = jest.fn();
-	render( <Onboarding onFinish={ onFinish } /> );
+	await open( onFinish );
 
 	fireEvent.click( screen.getByRole( 'button', { name: 'Continue' } ) );
 	fireEvent.click( screen.getByRole( 'button', { name: 'Set up later' } ) );
@@ -132,21 +160,39 @@ it( 'can be left for later from any step', async () => {
 	expect( mockSaveUsageStats ).not.toHaveBeenCalled();
 } );
 
-it( 'frames the app beside it, and shows the sample while it is open', () => {
+it( 'frames the app beside it while it is open', async () => {
 	settings();
 	const root = document.createElement( 'div' );
 	root.id = 'cortext-root';
 	document.body.append( root );
-	const { unmount } = render( <Onboarding onFinish={ jest.fn() } /> );
-	expect( root ).toHaveAttribute( 'data-onboarding', 'beside' );
-	expect( getAppearanceState().isWelcoming ).toBe( true );
+	const { unmount } = await open();
+	expect( root ).toHaveAttribute( 'data-app-preview', 'beside' );
+	expect( getAppearanceState().isPreviewing ).toBe( true );
 	unmount();
-	expect( root ).not.toHaveAttribute( 'data-onboarding' );
-	expect( getAppearanceState().isWelcoming ).toBe( false );
+	expect( root ).not.toHaveAttribute( 'data-app-preview' );
+	expect( getAppearanceState().isPreviewing ).toBe( false );
 	root.remove();
 } );
 
-it( 'asks for the colors of every look at once as it opens', () => {
+it( 'switches the app between the open document and the sample', async () => {
+	settings();
+	const { unmount } = await open();
+	fireEvent.click( screen.getByRole( 'radio', { name: 'Sample' } ) );
+	expect( isSampleShown( getAppearanceState() ) ).toBe( true );
+	unmount();
+	expect( isSampleShown( getAppearanceState() ) ).toBe( false );
+	expect( getAppearanceState().previewTarget ).toBe( 'page' );
+} );
+
+it( 'has only the sample to show in an empty workspace', async () => {
+	settings();
+	updateAppearanceState( { hasNothingToPreview: true } );
+	await open();
+	expect( screen.queryByRole( 'radio', { name: 'Sample' } ) ).toBeNull();
+	expect( isSampleShown( getAppearanceState() ) ).toBe( true );
+} );
+
+it( 'asks for the colors of every look at once as it opens', async () => {
 	settings();
 	window.cortextBootstrap = {
 		printedPalettes: [ 'cortext-light' ],
@@ -155,7 +201,7 @@ it( 'asks for the colors of every look at once as it opens', () => {
 			{ id: 'two', palettes: { light: 'two-light', dark: 'two-dark' } },
 		],
 	};
-	render( <Onboarding onFinish={ jest.fn() } /> );
+	await open();
 	expect( apiFetch ).toHaveBeenCalledTimes( 1 );
 	const { path } = apiFetch.mock.calls[ 0 ][ 0 ];
 	[ 'one-light', 'one-dark', 'two-light', 'two-dark' ].forEach( ( id ) =>
@@ -167,7 +213,7 @@ it( 'comes up under the app on a narrow screen, without the line about Appearanc
 	screenIs( { wide: false } );
 	settings();
 	const onFinish = jest.fn();
-	render( <Onboarding onFinish={ onFinish } /> );
+	await open( onFinish );
 
 	expect(
 		await screen.findByRole( 'dialog', { name: 'Welcome to Cortext' } )
@@ -192,7 +238,7 @@ it.each( [
 	screenIs( { wide } );
 	settings();
 	const onFinish = jest.fn();
-	render( <Onboarding onFinish={ onFinish } /> );
+	await open( onFinish );
 	await screen.findByRole( 'dialog', { name: 'Welcome to Cortext' } );
 
 	fireEvent.keyDown( document.activeElement, { key: 'Escape' } );
@@ -219,8 +265,8 @@ describe( 'while the app grows back', () => {
 
 	afterEach( () => root.remove() );
 
-	function leave( onFinish ) {
-		const view = render( <Onboarding onFinish={ onFinish } /> );
+	async function leave( onFinish ) {
+		const view = await open( onFinish );
 		fireEvent.click( screen.getByRole( 'button', { name: 'Continue' } ) );
 		fireEvent.click(
 			screen.getByRole( 'button', { name: 'Get started' } )
@@ -230,11 +276,11 @@ describe( 'while the app grows back', () => {
 
 	it( 'goes on once it is in its place, and saves once', async () => {
 		const onFinish = jest.fn();
-		const { unmount } = leave( onFinish );
+		const { unmount } = await leave( onFinish );
 		fireEvent.click(
 			screen.getByRole( 'button', { name: 'Get started' } )
 		);
-		expect( root ).toHaveAttribute( 'data-onboarding-leaving' );
+		expect( root ).toHaveAttribute( 'data-app-preview-leaving' );
 		expect( shell.inert ).toBe( false );
 		await Promise.resolve();
 		expect( onFinish ).not.toHaveBeenCalled();
@@ -243,11 +289,11 @@ describe( 'while the app grows back', () => {
 		await waitFor( () => expect( onFinish ).toHaveBeenCalledTimes( 1 ) );
 		expect( mockSaveUsageStats ).toHaveBeenCalledTimes( 1 );
 		unmount();
-		expect( root ).not.toHaveAttribute( 'data-onboarding-leaving' );
+		expect( root ).not.toHaveAttribute( 'data-app-preview-leaving' );
 	} );
 
-	it( 'keeps a click on a button that moves, and drops the second of a double one', () => {
-		leave( jest.fn() );
+	it( 'keeps a click on a button that moves, and drops the second of a double one', async () => {
+		await leave( jest.fn() );
 		const button = shell.firstChild;
 		const onClick = jest.fn();
 		button.addEventListener( 'click', onClick );

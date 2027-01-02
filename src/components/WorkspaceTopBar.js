@@ -7,6 +7,7 @@ import './WorkspaceTopBar.scss';
 
 import Breadcrumbs from './Breadcrumbs';
 import { sidebarToggleIcon } from './cortextIcons';
+import { isSampleShown, useAppearanceState } from '../theming/appearanceStore';
 
 const SLOT_NAME = 'CortextTopBarActions';
 
@@ -71,6 +72,9 @@ export default function WorkspaceTopBar( {
 		history.forward();
 	}, [ history ] );
 
+	// The sample has no place in the workspace, nor anything to do with it.
+	const isSample = isSampleShown( useAppearanceState() );
+
 	return (
 		<div className="cortext-topbar">
 			<div className="cortext-topbar__lead">
@@ -100,14 +104,20 @@ export default function WorkspaceTopBar( {
 						onClick={ goForward }
 					/>
 				</div>
-				<Breadcrumbs
-					paintedDocumentId={ paintedDocumentId }
-					openedFromCollectionId={ paintedOpenedFromCollectionId }
-					postType={ paintedPostType }
-					templatesList={ templatesList }
-				/>
+				{ isSample ? (
+					<span className="cortext-breadcrumbs__segment is-current">
+						{ __( 'Field notes', 'cortext' ) }
+					</span>
+				) : (
+					<Breadcrumbs
+						paintedDocumentId={ paintedDocumentId }
+						openedFromCollectionId={ paintedOpenedFromCollectionId }
+						postType={ paintedPostType }
+						templatesList={ templatesList }
+					/>
+				) }
 			</div>
-			<div className="cortext-topbar__actions">
+			<div className="cortext-topbar__actions" hidden={ isSample }>
 				<Slot
 					bubblesVirtually
 					className="cortext-topbar__actions-slot"

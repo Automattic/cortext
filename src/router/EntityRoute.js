@@ -54,12 +54,14 @@ import DocumentVisibilityHost from '../components/DocumentVisibilityHost';
 import { useSurfaceFocusIntent } from '../components/SurfaceFocusContext';
 import { useActiveEditor } from '../components/ActiveEditorContext';
 import { isSurfaceFocusOriginCurrent } from '../components/collectionSurfaceFocus';
+import PreviewStage from '../components/app-preview/PreviewStage';
 import WorkspaceTopBar from '../components/WorkspaceTopBar';
 import {
 	ACTIVE_PAGES_QUERY,
 	HOME_FALLBACK_QUERY,
 	POST_TYPE,
 } from '../components/page-queries';
+import { updateAppearanceState } from '../theming/appearanceStore';
 import { firstDocumentInTree } from '../components/document-tree';
 import { isPublicWebAffordancesEnabled } from '../settings';
 import afterNextPaint from '../hooks/afterNextPaint';
@@ -247,6 +249,18 @@ export default function EntityRoute( { history, onOpenSidebar = null } ) {
 	// the first request starts the list is empty and nothing is resolving yet,
 	// so only a resolved list counts.
 	const isWorkspaceEmpty = hasResolvedPages && ( pages?.length ?? 0 ) === 0;
+	// A preview of the app decides sooner: with no first document it shows the
+	// sample, and the open document if the whole list finds one.
+	let hasNothingToPreview = false;
+	if ( target.kind === 'empty' && ! home?.path ) {
+		hasNothingToPreview = hasResolvedFirstPages
+			? ( pages?.length ?? 0 ) === 0
+			: null;
+	}
+	useEffect(
+		() => updateAppearanceState( { hasNothingToPreview } ),
+		[ hasNothingToPreview ]
+	);
 	// Where an address with no document goes: the workspace's home, or else
 	// the first document in the tree. Until that's known, or while the move
 	// there is on its way, the empty pane stays blank instead of saying
@@ -867,6 +881,7 @@ export default function EntityRoute( { history, onOpenSidebar = null } ) {
 				<WorkspacePane active={ active.kind === 'loading' }>
 					<LoadingPane active={ active.kind === 'loading' } />
 				</WorkspacePane>
+				<PreviewStage />
 			</div>
 			<CortextSnackbars />
 			<DocumentVisibilityHost />

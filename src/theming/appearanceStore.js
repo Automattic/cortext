@@ -6,7 +6,10 @@ import { resolvePalette } from './variants';
 // state so documents it doesn't render (the canvas iframes) can follow it:
 //
 // - `isOpen`: the Appearance view is showing in the sidebar.
-// - `isWelcoming`: the first visit's setup is open, with the app in sight.
+// - `isPreviewing`: the app is a small preview of itself beside the choices
+//   that change it (see AppPreview).
+// - `hasNothingToPreview`: there's no document yet, so a preview only has the
+//   sample to show. Null until that's known.
 // - `previewTarget`: the main area shows 'page' (what you were on) or
 //   'sample' (the sample page) while it's open.
 // - `previewScheme`: 'light' or 'dark' while someone works on that section,
@@ -26,7 +29,8 @@ import { resolvePalette } from './variants';
 const listeners = new Set();
 let state = {
 	isOpen: false,
-	isWelcoming: false,
+	isPreviewing: false,
+	hasNothingToPreview: null,
 	previewTarget: 'page',
 	previewScheme: null,
 	pickedScheme: null,
@@ -55,6 +59,17 @@ export function useAppearanceState() {
 	return useSyncExternalStore(
 		subscribeToAppearanceState,
 		getAppearanceState
+	);
+}
+
+// The preview shows the sample document in place of the one that's open.
+export function isSampleShown( {
+	isPreviewing,
+	hasNothingToPreview,
+	previewTarget,
+} ) {
+	return (
+		isPreviewing && ( hasNothingToPreview || previewTarget === 'sample' )
 	);
 }
 
