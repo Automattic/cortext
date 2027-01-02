@@ -1058,6 +1058,46 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( '1', get_post_meta( $reverse_field_id, 'relation_multiple', true ) );
 	}
 
+	public function test_a_related_property_can_start_hidden_until_somebody_shows_it(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$tasks_id  = $this->create_collection_with_slug( 'Tasks', 'tasks-hidden-rel' );
+		$people_id = $this->create_collection_with_slug( 'People', 'people-hidden-rel' );
+		$relation  = array(
+			'title'                 => 'Assignee',
+			'type'                  => 'relation',
+			'related_collection_id' => $people_id,
+		);
+
+		$shown_id  = $this->create_relation_and_get_reverse_id( $tasks_id, $relation );
+		$hidden_id = $this->create_relation_and_get_reverse_id( $tasks_id, $relation + array( 'reverse_hidden' => true ) );
+
+		$this->assertFalse( Field::starts_hidden( $shown_id ) );
+		$this->assertTrue( Field::starts_hidden( $hidden_id ) );
+		$this->assertFalse( Field::starts_hidden( (int) get_post_meta( $hidden_id, 'relation_reverse_field_id', true ) ) );
+		$this->assertSame( array( $shown_id ), Document::detail_layout_visible_field_ids( $people_id ) );
+
+		update_post_meta(
+			$people_id,
+			'cortext_detail_layout',
+			array(
+				'fields' => array(
+					array(
+						'field'   => "field-{$hidden_id}",
+						'visible' => true,
+					),
+				),
+			)
+		);
+		$this->assertSame( array( $hidden_id, $shown_id ), Document::detail_layout_visible_field_ids( $people_id ) );
+	}
+
+	private function create_relation_and_get_reverse_id( int $collection_id, array $params ): int {
+		$response = $this->create_field( $collection_id, $params );
+		$this->assertSame( 201, $response->get_status() );
+
+		return (int) get_post_meta( (int) $response->get_data()['id'], 'relation_reverse_field_id', true );
+	}
+
 	public function test_field_permissions_follow_the_collection_not_who_added_the_field(): void {
 		$field = new Field();
 		add_filter( 'map_meta_cap', array( $field, 'map_field_caps_to_collection' ), 10, 4 );

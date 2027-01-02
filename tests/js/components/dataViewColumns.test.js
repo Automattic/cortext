@@ -112,6 +112,17 @@ describe( 'isDefaultVisibleField', () => {
 		).toBe( true );
 	} );
 
+	it( 'hides properties that start hidden', () => {
+		expect(
+			isDefaultVisibleField( {
+				id: 'field-10',
+				recordId: 10,
+				editable: true,
+				cortextStartsHidden: true,
+			} )
+		).toBe( false );
+	} );
+
 	it( 'keeps system fields hidden by default', () => {
 		expect(
 			isDefaultVisibleField( {
@@ -818,6 +829,20 @@ describe( 'withNewlyVisibleFields', () => {
 			'field-2',
 			'field-99',
 		] );
+	} );
+
+	it( 'leaves out properties that start hidden', () => {
+		const view = { fields: [ TITLE_FIELD_ID, 'field-1', 'field-2' ] };
+		const next = withNewlyVisibleFields(
+			view,
+			fields.map( ( field ) =>
+				field.id === 'field-99'
+					? { ...field, cortextStartsHidden: true }
+					: field
+			),
+			known
+		);
+		expect( next.fields ).toEqual( view.fields );
 	} );
 
 	it( 'keeps other schema additions near their schema neighbors', () => {

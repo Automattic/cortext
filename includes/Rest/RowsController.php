@@ -3372,7 +3372,7 @@ final class RowsController {
 	 *
 	 * @param int[] $field_ids    Field post IDs.
 	 * @param array $field_schema Row-query schema, for each field's sort support.
-	 * @return array<int, array{id: int, label: string, type: string, description: string, options: string|null, formulaResultType: ?string, idPrefix: ?string, fullAddress: bool, statusGroups: bool, sortable: bool}>
+	 * @return array<int, array{id: int, label: string, type: string, description: string, options: string|null, formulaResultType: ?string, idPrefix: ?string, fullAddress: bool, statusGroups: bool, startsHidden: bool, sortable: bool}>
 	 */
 	private function field_definitions( array $field_ids, array $field_schema ): array {
 		$definitions = array();
@@ -3394,6 +3394,7 @@ final class RowsController {
 				'idPrefix'          => UniqueIdField::TYPE === $type ? (string) get_post_meta( $field_id, UniqueIdField::PREFIX_META, true ) : null,
 				'fullAddress'       => UrlTitle::TYPE === $type && ! UrlTitle::is_shown( $field_id ),
 				'statusGroups'      => 'select' === $type && OptionGroups::is_status( $field_id ),
+				'startsHidden'      => Field::starts_hidden( $field_id ),
 				'sortable'          => ! empty( $field_schema[ "field-{$field_id}" ]['sortable'] ),
 			);
 		}

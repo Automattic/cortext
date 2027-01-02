@@ -52,7 +52,10 @@ export function normalizeDetailLayout( fields, layout ) {
 		if ( seen.has( field.id ) ) {
 			continue;
 		}
-		entries.push( { field: field.id, visible: true } );
+		entries.push( {
+			field: field.id,
+			visible: ! field.cortextStartsHidden,
+		} );
 		seen.add( field.id );
 	}
 

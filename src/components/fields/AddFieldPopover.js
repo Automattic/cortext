@@ -89,6 +89,7 @@ function RelationConfig( {
 				relation_multiple: relationMultiple,
 				reverse_title: reverseTitle.trim() || defaultReverseTitle,
 				reverse_multiple: reverseMultiple,
+				reverse_hidden: ! showReverseOptions,
 			} );
 			onCreate?.( created );
 		} catch ( apiError ) {

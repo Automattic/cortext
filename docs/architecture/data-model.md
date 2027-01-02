@@ -20,6 +20,7 @@ WordPress writes a whole post on every save, so two saves at almost the same mom
 ## Properties and values
 
 -   `crtxt_field` posts hold property definitions.
+-   A property with `starts_hidden` meta stays out of views, documents and published pages until somebody shows it there. The related property of a relation gets it when "Add related property" is off. It's an ordinary property otherwise, with its values, and filters, formulas and rollups still list it.
 -   A document's values live in its post meta, keyed `field-<id>`.
 -   A place keeps its text (its name, or its address when it has none) in `field-<id>`, its coordinates as `lat,lon` in `place-coords-<id>` and its address in `place-address-<id>`. Those keys have no `field-` prefix, so code that walks `field-*` keys never mistakes them for values. A new text saved without them clears them.
 -   A person property keeps site users as one `field-<id>` row per user id, and people without an account (guests) in `person-guests-<id>`, a JSON list of `{ name, email? }`, again without the `field-` prefix. Users show first, then guests. Only editors get guests' emails.

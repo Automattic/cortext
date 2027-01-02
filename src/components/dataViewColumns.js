@@ -39,9 +39,12 @@ export const FIELD_HEADER_ICON_CHROME =
 
 // Default view seeding should show user-created collection fields even
 // when a field is read-only, as with rollups. System fields stay hidden
-// because they have no backing `crtxt_field` record.
+// because they have no backing `crtxt_field` record, and so do the properties
+// that start hidden.
 export function isDefaultVisibleField( field ) {
-	return Boolean( field?.editable || field?.recordId );
+	return Boolean(
+		( field?.editable || field?.recordId ) && ! field.cortextStartsHidden
+	);
 }
 
 export function hasFieldHeaderIcon( fieldId ) {

@@ -79,6 +79,15 @@ final class Test_Public_View_Fields extends BaseTestCase {
 		$this->assertSame( array( 'title', 'field-1', 'field-2', PublicViewFields::SUB_ITEMS ), array_keys( $keys ) );
 	}
 
+	public function test_a_table_nobody_has_opened_leaves_out_properties_that_start_hidden(): void {
+		$shown  = $this->create_field( 'relation' );
+		$hidden = $this->create_field( 'relation', array( Field::STARTS_HIDDEN_META => '1' ) );
+		$ids    = array( $shown, $hidden );
+
+		$this->assertSame( array( 'title', "field-{$shown}", PublicViewFields::SUB_ITEMS ), $this->keys_shown( array( 'fields' => array() ), $ids ) );
+		$this->assertContains( "field-{$hidden}", $this->keys_shown( array( 'fields' => array( "field-{$hidden}" ) ), $ids ) );
+	}
+
 	public function test_a_board_without_a_saved_grouping_keeps_the_status_it_groups_by(): void {
 		$select = $this->create_field( 'select' );
 		$status = $this->create_field( 'select', array( OptionGroups::META_KEY => '1' ) );
