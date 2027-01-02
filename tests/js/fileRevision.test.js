@@ -198,6 +198,14 @@ describe( 'saving a document that is open', () => {
 		expect( sent ).toHaveLength( 1 );
 	} );
 
+	it( "doesn't send the properties on their own when nothing changed", async () => {
+		const meta = { icon: 'star', 'field-1': 'Paris', 'field-2': '' };
+		receive( documentWith( { meta } ) );
+		await save( { meta } );
+		expect( sent ).toHaveLength( 1 );
+		expect( sent[ 0 ].meta ).toEqual( meta );
+	} );
+
 	it( 'keeps the whole document in an autosave', async () => {
 		await save( { title: 'Title', content: 'New' }, `${ PATH }/autosaves` );
 		expect( sent[ 0 ] ).toMatchObject( {

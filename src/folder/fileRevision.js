@@ -225,7 +225,8 @@ export function registerFileRevisionMiddleware() {
 		const changes = onlyChanges( current, base );
 		const [ properties, rest ] = splitProperties(
 			hasUnanswered( id ) ? current : changes,
-			changes
+			// It's all of it when nothing changed.
+			changes === current ? {} : changes
 		);
 		if ( properties ) {
 			await send( properties );
