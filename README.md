@@ -19,6 +19,7 @@ Your knowledge should outlive the tool you write it in. WordPress already does t
 
 -   **In your browser:** the Playground badges above open a seeded workspace, either the latest release or the newest build of `main`. Nothing to install.
 -   **On your site:** in wp-admin, go to Plugins, then Add New, search for "Cortext", install and activate it. Cortext needs WordPress 7.2+ and PHP 8.1+.
+-   **On your own server:** with Docker, one file sets up WordPress, Cortext and https. See [Hosting Cortext with Docker](docs/self-hosting.md).
 -   **On your Mac:** download the desktop app from [GitHub Releases](https://github.com/Automattic/cortext/releases/latest). It bundles its own WordPress, so there's no server to set up. Apple Silicon only for now.
 
 Coming from Notion? Cortext imports your pages and databases, either through Notion's API or from an export file.
@@ -28,6 +29,7 @@ Coming from Notion? Cortext imports your pages and databases, either through Not
 ### Using Cortext
 
 -   [Using Cortext](docs/using-cortext.md): documents, collections, properties, traits, and how to get things done.
+-   [Hosting Cortext with Docker](docs/self-hosting.md): put your own Cortext online, back it up, and keep it up to date.
 -   [Glossary](docs/glossary.md): the words Cortext uses, and the ones it avoids.
 
 ### Contributing
