@@ -1,65 +1,125 @@
 /**
- * Grouping a data view by buckets of values: dates by day, week, month or year,
- * numbers by range. DataViews groups rows by what the grouped field's
- * `getValue` returns, one group per value, so a bucketed grouping gives
- * DataViews a field of its own whose value is the bucket's label. See
+ * Grouping a data view. The rows endpoint works out the groups that gather
+ * several values (dates by month, text by first letter, a Status by its
+ * groups) or put a row in several (options, people, related documents), and
+ * each row says which one it's in. DataViews groups rows by what the grouped
+ * field's `getValue` returns, one group per value, so a grouped view gives
+ * DataViews a field of its own whose value is the group's name. See
  * tech-debt.md#td-dataviews-group-by-buckets.
  *
- * A saved view keeps `groupBy: { field, direction, granularity }` for dates
- * and `groupBy: { field, direction, range: { start, end, size } }` for
- * numbers; only the view handed to DataViews points at the bucket field.
+ * A saved view keeps `groupBy: { field, direction }`, with `granularity` for
+ * how dates, text and a Status gather and `range: { start, end, size }` for
+ * numbers; only the view handed to DataViews points at the group field.
  */
 import { __, sprintf } from '@wordpress/i18n';
-import { getDate, getSettings } from '@wordpress/date';
 
+import { isStatusField } from '../components/board/boardColumns';
+import { STATUS_GROUPS } from '../hooks/statusGroups';
 import { dateRangeStart } from './dateRange';
-import { formatInSiteTimeZone, siteLocale } from './siteDate';
+import { siteLocale } from './siteDate';
 
 export const GROUP_BUCKET_PREFIX = 'group-bucket:';
-export const DATE_GRANULARITIES = [ 'day', 'week', 'month', 'year' ];
+export const DATE_GRANULARITIES = [
+	'relative',
+	'day',
+	'week',
+	'month',
+	'year',
+];
 
-const DAY_IN_MS = 24 * 60 * 60 * 1000;
-const DATE_TYPES = [ 'date', 'datetime' ];
+const TEXT_TYPES = [ 'title', 'text', 'email', 'url' ];
+// Properties that hold several values, with a group for each.
+const SEVERAL = {
+	multiselect: 'option',
+	person: 'person',
+	relation: 'document',
+};
 
-function isRange( range ) {
-	return (
-		Boolean( range ) &&
-		Number.isFinite( range.start ) &&
-		Number.isFinite( range.end ) &&
-		Number.isFinite( range.size ) &&
-		range.size > 0 &&
-		range.end > range.start
-	);
+function fieldTypeOf( field ) {
+	if ( [ 'formula', 'rollup' ].includes( field?.cortextFieldType ) ) {
+		return field.type;
+	}
+	return field?.id === 'title'
+		? 'title'
+		: field?.cortextFieldType ?? field?.type;
 }
 
 /**
- * Whether a saved `groupBy` gathers values in buckets.
+ * The ways a property's values can gather in groups, besides a group for
+ * each value.
  *
- * @param {Object} groupBy Saved `groupBy`.
+ * @param {Object} field Field as DataViews takes it.
+ * @return {string[]} `granularity` values, or `range` for numbers.
+ */
+export function groupingWays( field ) {
+	if ( field?.type === 'date' || field?.type === 'datetime' ) {
+		return DATE_GRANULARITIES;
+	}
+	const type = fieldTypeOf( field );
+	if ( type === 'number' ) {
+		return [ 'range' ];
+	}
+	if ( isStatusField( field ) ) {
+		return [ 'group' ];
+	}
+	return TEXT_TYPES.includes( type ) ? [ 'letter' ] : [];
+}
+
+/**
+ * Whether a property holds several values, so a document can show in several
+ * groups.
+ *
+ * @param {Object} field Field as DataViews takes it.
  * @return {boolean} Whether it does.
  */
-export function isBucketGroupBy( groupBy ) {
-	return (
-		Boolean( groupBy?.field ) &&
-		( DATE_GRANULARITIES.includes( groupBy.granularity ) ||
-			isRange( groupBy.range ) )
-	);
+export function holdsSeveral( field ) {
+	return field?.id?.startsWith( 'field-' ) && fieldTypeOf( field ) in SEVERAL;
 }
 
 /**
- * Id of the field DataViews groups a bucketed `groupBy` by, or null.
+ * Whether the rows endpoint can group rows by a property.
+ *
+ * @param {Object} field Field as DataViews takes it.
+ * @return {boolean} Whether it can.
+ */
+export function isGroupableField( field ) {
+	if ( ! field || field.id.startsWith( GROUP_BUCKET_PREFIX ) ) {
+		return false;
+	}
+	if ( field.cortextFieldType === 'rollup' ) {
+		return [ 'number', 'date', 'datetime' ].includes( field.type );
+	}
+	return field.sortable === true || holdsSeveral( field );
+}
+
+// How the endpoint gathers the rows of this grouping, as the `by` of each
+// row's group. Null when each value is a group, which the row itself tells.
+function wayOf( field, groupBy ) {
+	if ( holdsSeveral( field ) ) {
+		return SEVERAL[ fieldTypeOf( field ) ];
+	}
+	const ways = groupingWays( field );
+	if ( ways.includes( groupBy?.granularity ) ) {
+		return groupBy.granularity;
+	}
+	if ( ways.includes( 'range' ) && groupBy?.range ) {
+		return 'range';
+	}
+	return field?.cortextFieldType === 'rollup' ? 'value' : null;
+}
+
+/**
+ * Id of the field DataViews groups a `groupBy` by, or null.
  *
  * @param {Object} groupBy Saved `groupBy`.
  * @return {?string} Field id.
  */
 export function groupBucketFieldId( groupBy ) {
-	return isBucketGroupBy( groupBy )
-		? `${ GROUP_BUCKET_PREFIX }${ groupBy.field }`
-		: null;
+	return groupBy?.field ? `${ GROUP_BUCKET_PREFIX }${ groupBy.field }` : null;
 }
 
 /**
- * The view DataViews gets: a bucketed `groupBy` points at its bucket field.
+ * The view DataViews gets: `groupBy` points at its group field.
  *
  * @param {Object} view View as DataViews takes it otherwise.
  * @return {Object} View.
@@ -77,7 +137,7 @@ export function viewWithGroupBucket( view ) {
 
 /**
  * The saved `groupBy` after DataViews hands back a view: a change that
- * still points at the bucket field keeps the bucket, with the direction
+ * still points at the group field keeps how it gathers, with the direction
  * DataViews gave it.
  *
  * @param {Object} previous Saved `groupBy`.
@@ -95,77 +155,11 @@ export function restoreGroupBucket( previous, next ) {
 		: { ...previous, direction };
 }
 
-// The calendar day a date or date and time falls on, on the site's clock,
-// as UTC midnight.
-function calendarDay( value, type ) {
-	const start = dateRangeStart( value );
-	if ( typeof start !== 'string' || start === '' ) {
-		return null;
-	}
-	const moment = type === 'datetime' ? getDate( start ) : null;
-	if ( moment && Number.isNaN( moment.getTime() ) ) {
-		return null;
-	}
-	const day = moment
-		? formatInSiteTimeZone(
-				moment,
-				{ year: 'numeric', month: '2-digit', day: '2-digit' },
-				'en-CA'
-		  )
-		: start.slice( 0, 10 );
-	const time = Date.parse( `${ day }T00:00:00Z` );
-	return Number.isNaN( time ) ? null : new Date( time );
-}
-
 function formatDay( day, options ) {
 	return new Intl.DateTimeFormat( siteLocale(), {
 		...options,
 		timeZone: 'UTC',
 	} ).format( day );
-}
-
-// A date's bucket: its order, the time its bucket starts, and its label.
-function dateBucket( value, type, granularity ) {
-	const day = calendarDay( value, type );
-	if ( ! day ) {
-		return null;
-	}
-	if ( granularity === 'day' ) {
-		return {
-			order: day.getTime(),
-			label: formatDay( day, {
-				month: 'short',
-				day: 'numeric',
-				year: 'numeric',
-			} ),
-		};
-	}
-	const year = day.getUTCFullYear();
-	if ( granularity === 'year' ) {
-		return { order: Date.UTC( year, 0, 1 ), label: String( year ) };
-	}
-	if ( granularity === 'month' ) {
-		const start = new Date( Date.UTC( year, day.getUTCMonth(), 1 ) );
-		return {
-			order: start.getTime(),
-			label: formatDay( start, { month: 'long', year: 'numeric' } ),
-		};
-	}
-	const startOfWeek = Number( getSettings()?.l10n?.startOfWeek ) || 0;
-	const back = ( day.getUTCDay() - startOfWeek + 7 ) % 7;
-	const start = new Date( day.getTime() - back * DAY_IN_MS );
-	return {
-		order: start.getTime(),
-		label: sprintf(
-			/* translators: %s: the date a week starts on, like "Dec 14, 2026" */
-			__( 'Week of %s', 'cortext' ),
-			formatDay( start, {
-				month: 'short',
-				day: 'numeric',
-				year: 'numeric',
-			} )
-		),
-	};
 }
 
 // A range's ends as the property's own cells show numbers, so a Year reads
@@ -184,56 +178,108 @@ function numberFormatter( base ) {
 	return ( number ) => format.format( number );
 }
 
-// A number's bucket within `range`, with one for what's below its start and
-// one for what's at or past its end.
-function numberBucket( value, range, formatNumber ) {
-	if ( value === null || value === undefined || value === '' ) {
-		return null;
+// Each kind of group's name, from the `value` the endpoint gives it.
+const RELATIVE_LABELS = {
+	past_30_days: __( 'Past 30 days', 'cortext' ),
+	past_7_days: __( 'Past 7 days', 'cortext' ),
+	yesterday: __( 'Yesterday', 'cortext' ),
+	today: __( 'Today', 'cortext' ),
+	tomorrow: __( 'Tomorrow', 'cortext' ),
+	next_7_days: __( 'Next 7 days', 'cortext' ),
+	next_30_days: __( 'Next 30 days', 'cortext' ),
+};
+
+function dateLabel( value, by ) {
+	const date = new Date( `${ value }T00:00:00Z` );
+	if ( by === 'year' ) {
+		return value.slice( 0, 4 );
 	}
-	const number = Number( value );
-	if ( ! Number.isFinite( number ) ) {
-		return null;
+	if ( by === 'month' || by === 'relative' ) {
+		return formatDay( date, { month: 'long', year: 'numeric' } );
 	}
-	if ( number < range.start ) {
-		return {
-			order: -Infinity,
-			label: sprintf(
-				/* translators: %s: where the first range starts */
-				__( 'Under %s', 'cortext' ),
-				formatNumber( range.start )
-			),
-		};
-	}
-	if ( number >= range.end ) {
-		return {
-			order: Infinity,
-			label: sprintf(
-				/* translators: %s: where the last range ends */
-				__( '%s and up', 'cortext' ),
-				formatNumber( range.end )
-			),
-		};
-	}
-	const index = Math.floor( ( number - range.start ) / range.size );
-	const from = range.start + index * range.size;
-	const to = Math.min( from + range.size, range.end );
-	return {
-		order: from,
-		label: sprintf(
-			/* translators: 1: where a range of numbers starts, 2: where it ends */
-			__( '%1$s to %2$s', 'cortext' ),
-			formatNumber( from ),
+	const day = formatDay( date, {
+		month: 'short',
+		day: 'numeric',
+		year: 'numeric',
+	} );
+	return by === 'week'
+		? sprintf(
+				/* translators: %s: the date a week starts on, like "Dec 14, 2026" */
+				__( 'Week of %s', 'cortext' ),
+				day
+		  )
+		: day;
+}
+
+// An open end of a range is null.
+function rangeLabel( [ from, to ], formatNumber ) {
+	if ( from === null ) {
+		return sprintf(
+			/* translators: %s: where the first range starts */
+			__( 'Under %s', 'cortext' ),
 			formatNumber( to )
-		),
-	};
+		);
+	}
+	if ( to === null ) {
+		return sprintf(
+			/* translators: %s: where the last range ends */
+			__( '%s and up', 'cortext' ),
+			formatNumber( from )
+		);
+	}
+	return sprintf(
+		/* translators: 1: where a range of numbers starts, 2: where it ends */
+		__( '%1$s to %2$s', 'cortext' ),
+		formatNumber( from ),
+		formatNumber( to )
+	);
+}
+
+// The name of a group that's one value of the property.
+function valueLabel( base, value ) {
+	if ( base.type === 'boolean' ) {
+		return value
+			? __( 'Checked', 'cortext' )
+			: __( 'Unchecked', 'cortext' );
+	}
+	const option = base.elements?.find(
+		( element ) => element.value === value
+	);
+	if ( option ) {
+		return option.label;
+	}
+	if ( base.type === 'number' ) {
+		return numberFormatter( base )( Number( value ) );
+	}
+	const text = String( value );
+	if ( base.type === 'date' && /^\d{4}-\d{2}-\d{2}/.test( text ) ) {
+		return dateLabel( dateRangeStart( text ).slice( 0, 10 ), 'day' );
+	}
+	return text;
+}
+
+function groupLabel( base, group ) {
+	const { by, value, label } = group;
+	if ( label !== undefined ) {
+		return label;
+	}
+	switch ( by ) {
+		case 'range':
+			return rangeLabel( value, numberFormatter( base ) );
+		case 'group':
+			return STATUS_GROUPS.find( ( { id } ) => id === value )?.label;
+		case 'option':
+		case 'value':
+			return valueLabel( base, value );
+	}
+	return RELATIVE_LABELS[ value ] ?? dateLabel( value, by );
 }
 
 /**
- * The field DataViews groups a bucketed `groupBy` by, built on the field it
- * buckets, or null when there's no such field. A field that no longer fits
- * the bucket, like one whose type changed, groups by each value. It stays
- * sortable, so rows sorted on the client keep its groups in order; DataViews
- * would also list it as a sort, so the copy DataViews gets can't sort.
+ * The field DataViews groups a view by, built on the property it's grouped
+ * by, or null when there's no such property. It stays sortable, so rows
+ * sorted on the client keep its groups in order; DataViews would also list
+ * it as a sort, so the copy DataViews gets can't sort.
  *
  * @param {Object} base    The grouped field, as DataViews takes it.
  * @param {Object} groupBy Saved `groupBy`.
@@ -244,40 +290,10 @@ export function groupBucketField( base, groupBy ) {
 	if ( ! id || ! base ) {
 		return null;
 	}
-	const isDate = DATE_TYPES.includes( base.type );
-	const fits = isDate
-		? DATE_GRANULARITIES.includes( groupBy.granularity )
-		: base.type === 'number' && isRange( groupBy.range );
-	if ( ! fits ) {
-		// Only what grouping reads, so it isn't taken for a property.
-		return {
-			id,
-			label: base.label,
-			type: base.type,
-			elements: base.elements,
-			getValue: base.getValue,
-			sort: base.sort,
-			enableHiding: false,
-			filterBy: false,
-		};
-	}
-	// Sorting asks for each row's group again and again, so each value's
-	// bucket is worked out once.
-	const buckets = new Map();
-	const formatNumber = isDate ? null : numberFormatter( base );
-	const bucketOf = ( value ) => {
-		if ( ! buckets.has( value ) ) {
-			buckets.set(
-				value,
-				isDate
-					? dateBucket( value, base.type, groupBy.granularity )
-					: numberBucket( value, groupBy.range, formatNumber )
-			);
-		}
-		return buckets.get( value );
-	};
-	// Groups get the bucket's label, and are sorted by where it starts.
-	const orders = new Map();
+	const by = wayOf( base, groupBy );
+	const empty = __( 'Empty', 'cortext' );
+	// What each group's name stands for, to sort them.
+	const values = new Map();
 	return {
 		id,
 		label: base.label,
@@ -285,47 +301,81 @@ export function groupBucketField( base, groupBy ) {
 		enableHiding: false,
 		filterBy: false,
 		getValue: ( { item } ) => {
-			const bucket = bucketOf( base.getValue( { item } ) );
-			if ( ! bucket ) {
-				return '';
+			if ( by === null ) {
+				const value = base.getValue( { item } ) ?? '';
+				const name = value === '' ? empty : valueLabel( base, value );
+				values.set( name, value );
+				return name;
 			}
-			orders.set( bucket.label, bucket.order );
-			return bucket.label;
+			const { group } = item;
+			if ( group?.field !== base.id || group.by !== by ) {
+				// The rows of the view before this one, until its own load.
+				return '…';
+			}
+			const name =
+				group.value === null ? empty : groupLabel( base, group );
+			values.set( name, group.order );
+			return name;
 		},
 		sort: ( a, b, direction ) => {
+			const [ first, second ] = [ values.get( a ), values.get( b ) ];
+			if ( by !== null ) {
+				// Already in the view's direction, with the empty group last.
+				return first - second;
+			}
 			// Rows without a value go last either way.
-			if ( a === b ) {
-				return 0;
+			if ( first === '' || second === '' ) {
+				return Number( first === '' ) - Number( second === '' );
 			}
-			if ( a === '' ) {
-				return 1;
-			}
-			if ( b === '' ) {
-				return -1;
-			}
-			const difference = orders.get( a ) - orders.get( b );
-			const order = Number.isNaN( difference )
-				? 0
-				: Math.sign( difference );
-			return direction === 'desc' ? -order : order;
+			return typeof base.sort === 'function'
+				? base.sort( first, second, direction )
+				: String( first ).localeCompare( String( second ) ) *
+						( direction === 'desc' ? -1 : 1 );
 		},
 	};
 }
 
 /**
- * Fields with the bucket field of a view's `groupBy` added, when it has one.
+ * Fields with the group field of a view's `groupBy` added, when it has one.
  *
  * @param {Object[]} fields  Fields as DataViews takes them.
  * @param {Object}   groupBy Saved `groupBy`.
  * @return {Object[]} Fields.
  */
 export function withGroupBucketField( fields, groupBy ) {
-	if ( ! isBucketGroupBy( groupBy ) ) {
-		return fields;
-	}
 	const bucket = groupBucketField(
-		fields.find( ( field ) => field.id === groupBy.field ),
+		fields.find( ( field ) => field.id === groupBy?.field ),
 		groupBy
 	);
 	return bucket ? [ ...fields, bucket ] : fields;
+}
+
+/**
+ * A row's id in a grouped view: a row that shows in several groups needs one
+ * for each place.
+ *
+ * @param {Object} item Row.
+ * @return {string} Id.
+ */
+export function placeId( item ) {
+	const repeat = item.group?.repeat;
+	return repeat ? `${ item.id }:${ repeat }` : String( item.id );
+}
+
+/**
+ * The document ids selected, after a change to the places of a grouped view.
+ * Clearing one place of a document clears the document.
+ *
+ * @param {string[]} next     Places selected now.
+ * @param {string[]} previous Places selected before.
+ * @return {string[]} Document ids.
+ */
+export function selectedDocuments( next, previous ) {
+	const documentId = ( place ) => place.split( ':' )[ 0 ];
+	const cleared = previous.filter( ( place ) => ! next.includes( place ) );
+	const isOneCleared =
+		cleared.length === 1 && next.length === previous.length - 1;
+	return [ ...new Set( next.map( documentId ) ) ].filter(
+		( id ) => ! isOneCleared || id !== documentId( cleared[ 0 ] )
+	);
 }

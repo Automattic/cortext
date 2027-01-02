@@ -8,19 +8,32 @@ import GroupSettings, {
 } from '../../../src/components/GroupSettings';
 
 const FIELDS = [
-	{ id: 'title', label: 'Title', type: 'text' },
-	{ id: 'field-1', label: 'Due', type: 'date' },
-	{ id: 'field-2', label: 'Pages', type: 'number' },
-	{ id: 'field-5', label: 'Notes', type: 'text' },
-	{ id: 'field-3', label: 'Owner', type: 'text', enableSorting: false },
-	{ id: 'field-4', label: 'Author', type: 'array' },
-	{ id: 'group-bucket:field-1', label: 'Due', type: 'text' },
+	{ id: 'title', label: 'Title', type: 'text', sortable: true },
+	{ id: 'field-1', label: 'Due', type: 'date', sortable: true },
+	{ id: 'field-2', label: 'Pages', type: 'number', sortable: true },
+	{ id: 'field-5', label: 'Type', type: 'select', sortable: true },
+	{ id: 'field-3', label: 'Files', type: 'media', sortable: false },
 	{
-		id: 'created_by',
-		label: 'Created by',
-		type: 'integer',
-		cortextFieldType: 'person',
+		id: 'field-4',
+		label: 'Tags',
+		type: 'array',
+		cortextFieldType: 'multiselect',
 	},
+	{
+		id: 'field-6',
+		label: 'Status',
+		type: 'text',
+		cortextFieldType: 'select',
+		cortextOptionGroups: [ {} ],
+		sortable: true,
+	},
+	{
+		id: 'field-7',
+		label: 'Cities',
+		type: 'array',
+		cortextFieldType: 'rollup',
+	},
+	{ id: 'group-bucket:field-1', label: 'Due', type: 'text' },
 ];
 
 // The toggle groups measure their options.
@@ -52,14 +65,22 @@ async function openPanel( groupBy ) {
 }
 
 describe( 'GroupSettings', () => {
-	it( 'offers the properties rows can be sorted by', async () => {
+	it( 'offers the properties the server can group by', async () => {
 		await openPanel( null );
 
 		expect(
 			Array.from(
 				screen.getByRole( 'combobox', { name: 'Group by' } ).options
 			).map( ( option ) => option.textContent )
-		).toEqual( [ 'Nothing', 'Due', 'Pages', 'Notes' ] );
+		).toEqual( [
+			'Nothing',
+			'Title',
+			'Due',
+			'Pages',
+			'Type',
+			'Tags',
+			'Status',
+		] );
 		expect(
 			screen.queryByRole( 'radiogroup', { name: 'Order' } )
 		).not.toBeInTheDocument();
@@ -89,12 +110,44 @@ describe( 'GroupSettings', () => {
 			granularity: 'day',
 		} );
 
-		fireEvent.click( screen.getByRole( 'radio', { name: 'Month' } ) );
+		fireEvent.change(
+			screen.getByRole( 'combobox', { name: 'One group per' } ),
+			{ target: { value: 'month' } }
+		);
 
 		expect( onChange ).toHaveBeenCalledWith( {
 			field: 'field-1',
 			direction: 'desc',
 			granularity: 'month',
+		} );
+	} );
+
+	it( 'groups a title by its first letter', async () => {
+		const onChange = await openPanel( null );
+
+		fireEvent.change(
+			screen.getByRole( 'combobox', { name: 'Group by' } ),
+			{ target: { value: 'title' } }
+		);
+
+		expect( onChange ).toHaveBeenCalledWith( {
+			field: 'title',
+			direction: 'asc',
+			granularity: 'letter',
+		} );
+	} );
+
+	it( 'groups a Status by its groups', async () => {
+		const onChange = await openPanel( { field: 'field-6' } );
+
+		fireEvent.click(
+			screen.getByRole( 'radio', { name: 'Status group' } )
+		);
+
+		expect( onChange ).toHaveBeenCalledWith( {
+			field: 'field-6',
+			direction: 'asc',
+			granularity: 'group',
 		} );
 	} );
 

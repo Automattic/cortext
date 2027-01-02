@@ -204,6 +204,26 @@ describe( 'boardColumns', () => {
 		} );
 	} );
 
+	it( 'reverses the columns and leaves out the empty ones when asked', () => {
+		const rows = [
+			row( 1, { 'field-1': 'Doing' } ),
+			row( 2, { 'field-1': 'Done' } ),
+			row( 3, {} ),
+		];
+		const labels = ( cards, options ) =>
+			boardColumns( cards, statusField, options ).map(
+				( column ) => column.label
+			);
+
+		expect(
+			labels( rows, { reverseColumns: true, hideEmptyColumns: true } )
+		).toEqual( [ 'No Status', 'Done', 'Doing' ] );
+		// A board without cards keeps its columns, to add the first one.
+		expect( labels( [], { hideEmptyColumns: true } ) ).toEqual(
+			labels( [] )
+		);
+	} );
+
 	it( 'ignores the group setting for a plain select', () => {
 		const columns = boardColumns( [], selectField, {
 			statusColumns: 'groups',

@@ -93,6 +93,7 @@ import {
 	adaptViewForDataViews,
 	changeLayoutType,
 	mergeDataViewsChange,
+	savedGroupBy,
 } from './dataViewAdapter';
 import { nextViewAfterRowCreated } from './dataViewCreation';
 import { filterSortAndPaginateWithGroups } from './groupedFilters';
@@ -180,6 +181,8 @@ import {
 } from './collectionSurfaceFocus';
 import {
 	GROUP_BUCKET_PREFIX,
+	placeId,
+	selectedDocuments,
 	withGroupBucketField,
 } from '../utils/groupBuckets';
 
@@ -272,16 +275,18 @@ export default function CollectionDataViews( {
 	// The Parent column sub-items came with, which the table doesn't scroll to.
 	const addedParentFieldRef = useRef( null );
 
-	// A view grouped by buckets, like dates by month, groups by a field of
-	// its own, sortable here so rows sorted on the client keep its groups
+	// A grouped view groups by a field of its own, sortable here so rows sorted on the client keep its groups
 	// in order, and not in DataViews' sort menu.
 	const availableFields = useMemo(
 		() =>
 			withGroupBucketField(
 				collectionViewFields( fields ),
-				view?.groupBy
+				savedGroupBy( {
+					groupBy: view?.groupBy,
+					groupByField: view?.groupByField,
+				} )
 			),
-		[ fields, view?.groupBy ]
+		[ fields, view?.groupBy, view?.groupByField ]
 	);
 	const dataViewsView = useMemo(
 		() =>
@@ -680,8 +685,21 @@ export default function CollectionDataViews( {
 		[ cacheSelectedRows ]
 	);
 
+	// In a grouped view a document can show in several places, all selected
+	// when it is.
+	const selectedPlaces = useMemo( () => {
+		const repeated = dataFiltered.filter(
+			( row ) =>
+				row.group?.repeat &&
+				selectedRowIds.includes( normalizeRowId( row.id ) )
+		);
+		return repeated.length > 0
+			? [ ...selectedRowIds, ...repeated.map( placeId ) ]
+			: selectedRowIds;
+	}, [ dataFiltered, selectedRowIds ] );
+
 	const onChangeSelection = useCallback(
-		( nextVisibleSelection ) => {
+		( nextVisiblePlaces ) => {
 			if ( ! supportsRowSelection ) {
 				return;
 			}
@@ -693,7 +711,7 @@ export default function CollectionDataViews( {
 			updateSelectedRowIds( ( current ) =>
 				applyVisibleSelectionChange(
 					current,
-					nextVisibleSelection,
+					selectedDocuments( nextVisiblePlaces, selectedPlaces ),
 					visibleRowIds,
 					interaction
 				)
@@ -705,12 +723,17 @@ export default function CollectionDataViews( {
 				moveLostFocusToFooterCheckbox( tableWrapperRef.current );
 			}
 		},
-		[ supportsRowSelection, updateSelectedRowIds, visibleRowIds ]
+		[
+			selectedPlaces,
+			supportsRowSelection,
+			updateSelectedRowIds,
+			visibleRowIds,
+		]
 	);
 	const dataViewsSelectionProps = useMemo( () => {
 		if ( supportsRowSelection ) {
 			return {
-				selection: selectedRowIds,
+				selection: selectedPlaces,
 				onChangeSelection,
 			};
 		}
@@ -729,7 +752,7 @@ export default function CollectionDataViews( {
 	}, [
 		isListLayout,
 		onChangeSelection,
-		selectedRowIds,
+		selectedPlaces,
 		supportsRowSelection,
 	] );
 
@@ -2768,9 +2791,7 @@ export default function CollectionDataViews( {
 										onChangeView={ onDataViewsChange }
 										paginationInfo={ activePaginationInfo }
 										defaultLayouts={ defaultLayouts }
-										getItemId={ ( item ) =>
-											String( item.id )
-										}
+										getItemId={ placeId }
 										isLoading={ showDataViewsLoading }
 										empty={ emptyMessage }
 										actions={ dataViewActions }

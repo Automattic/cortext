@@ -83,7 +83,9 @@ test.describe( 'Group panel', () => {
 			await page
 				.getByRole( 'combobox', { name: 'Group by' } )
 				.selectOption( { label: 'Due' } );
-			await page.getByRole( 'radio', { name: 'Month' } ).click();
+			await page
+				.getByRole( 'combobox', { name: 'One group per' } )
+				.selectOption( { label: 'Month' } );
 
 			const headers = editor.canvas.locator( 'tbody tr td[colspan]' );
 			await expect( headers ).toHaveText( [

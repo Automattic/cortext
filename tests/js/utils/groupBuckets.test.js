@@ -1,9 +1,9 @@
-import { getSettings, setSettings } from '@wordpress/date';
-
 import {
 	groupBucketField,
 	groupBucketFieldId,
+	placeId,
 	restoreGroupBucket,
+	selectedDocuments,
 	viewWithGroupBucket,
 	withGroupBucketField,
 } from '../../../src/utils/groupBuckets';
@@ -13,187 +13,181 @@ import {
 	mergeDataViewsChange,
 } from '../../../src/components/dataViewAdapter';
 
-const settings = getSettings();
-
-afterEach( () => setSettings( settings ) );
-
-function field( id, type ) {
+function field( type, extra = {} ) {
 	return {
-		id,
+		id: 'field-1',
 		type,
+		cortextFieldType: type,
 		label: 'Due',
-		recordId: 1,
-		editable: true,
-		getValue: ( { item } ) => item.meta[ id ],
+		getValue: ( { item } ) => item.meta[ 'field-1' ],
+		...extra,
 	};
 }
 
-function labels( bucket, values ) {
-	return values.map( ( value ) =>
-		bucket.getValue( {
-			item: { meta: { [ bucket.id.slice( 13 ) ]: value } },
-		} )
-	);
-}
-
-// Groups in the order the field's sort puts them.
-function sortedLabels( bucket, values, direction = 'asc' ) {
-	return [ ...new Set( labels( bucket, values ) ) ].sort( ( a, b ) =>
-		bucket.sort( a, b, direction )
+// The names of groups as the rows endpoint sends them.
+function names( base, groupBy, groups ) {
+	const grouped = groupBucketField( base, { field: base.id, ...groupBy } );
+	return groups.map( ( group ) =>
+		grouped.getValue( { item: { group: { field: base.id, ...group } } } )
 	);
 }
 
 describe( 'groupBucketField', () => {
-	it( 'groups dates by month and year, in calendar order', () => {
-		const due = field( 'field-1', 'date' );
-		const months = groupBucketField( due, {
-			field: 'field-1',
-			granularity: 'month',
-		} );
+	it.each( [
+		[ 'day', '2026-12-15', 'Dec 15, 2026' ],
+		[ 'week', '2026-12-13', 'Week of Dec 13, 2026' ],
+		[ 'month', '2026-12-01', 'December 2026' ],
+		[ 'year', '2026-01-01', '2026' ],
+		[ 'relative', 'next_7_days', 'Next 7 days' ],
+		[ 'relative', '2026-09-01', 'September 2026' ],
+	] )( 'names dates by %s', ( by, value, name ) => {
 		expect(
-			sortedLabels( months, [
-				'2026-12-24',
-				'2026-02-01/2026-02-03',
-				'2026-12-01',
-				'',
+			names( field( 'date' ), { granularity: by }, [
+				{ by, value },
+				{ by, value: null },
 			] )
-		).toEqual( [ 'February 2026', 'December 2026', '' ] );
-		expect(
-			sortedLabels( months, [ '2026-12-24', '2026-02-01', '' ], 'desc' )
-		).toEqual( [ 'December 2026', 'February 2026', '' ] );
-
-		const years = groupBucketField( due, {
-			field: 'field-1',
-			granularity: 'year',
-		} );
-		expect( labels( years, [ '2025-12-31', '2026-01-01' ] ) ).toEqual( [
-			'2025',
-			'2026',
-		] );
-	} );
-
-	it( 'starts weeks on the site’s first day of the week', () => {
-		const due = field( 'field-1', 'date' );
-		const weeks = groupBucketField( due, {
-			field: 'field-1',
-			granularity: 'week',
-		} );
-		// 2026-12-15 is a Tuesday.
-		expect( labels( weeks, [ '2026-12-15' ] ) ).toEqual( [
-			'Week of Dec 13, 2026',
-		] );
-
-		setSettings( {
-			...settings,
-			l10n: { ...settings.l10n, startOfWeek: 1 },
-		} );
-		const mondayWeeks = groupBucketField( due, {
-			field: 'field-1',
-			granularity: 'week',
-		} );
-		expect( labels( mondayWeeks, [ '2026-12-15', '2026-12-13' ] ) ).toEqual(
-			[ 'Week of Dec 14, 2026', 'Week of Dec 7, 2026' ]
-		);
-	} );
-
-	it( 'puts a date and time in the month of the site’s clock', () => {
-		setSettings( {
-			...settings,
-			timezone: { offset: -5, string: 'America/New_York' },
-		} );
-		const due = field( 'field-1', 'datetime' );
-		const months = groupBucketField( due, {
-			field: 'field-1',
-			granularity: 'month',
-		} );
-		// Two in the morning UTC on New Year's Day is still December in
-		// New York.
-		expect( labels( months, [ '2027-01-01T02:00:00Z' ] ) ).toEqual( [
-			'December 2026',
-		] );
+		).toEqual( [ name, 'Empty' ] );
 	} );
 
 	it( 'writes a range’s ends the way the property shows its numbers', () => {
 		const range = { start: 2000, end: 2030, size: 10 };
-		const year = groupBucketField( field( 'field-2', 'number' ), {
-			field: 'field-2',
-			range,
-		} );
-		expect( labels( year, [ 2014 ] ) ).toEqual( [ '2010 to 2020' ] );
+		const groups = [
+			{ by: 'range', value: [ null, 2000 ] },
+			{ by: 'range', value: [ 2010, 2020 ] },
+			{ by: 'range', value: [ 2030, null ] },
+		];
+		expect( names( field( 'number' ), { range }, groups ) ).toEqual( [
+			'Under 2000',
+			'2010 to 2020',
+			'2030 and up',
+		] );
 
-		const withCommas = groupBucketField(
-			{
-				...field( 'field-2', 'number' ),
-				getValueFormatted: ( { item, field: { getValue } } ) =>
-					new Intl.NumberFormat( 'en', { useGrouping: true } ).format(
-						getValue( { item } )
-					),
-			},
-			{ field: 'field-2', range }
+		const withCommas = field( 'number', {
+			getValueFormatted: ( { item, field: { getValue } } ) =>
+				new Intl.NumberFormat( 'en', { useGrouping: true } ).format(
+					getValue( { item } )
+				),
+		} );
+		expect( names( withCommas, { range }, groups )[ 1 ] ).toBe(
+			'2,010 to 2,020'
 		);
-		expect( labels( withCommas, [ 2014 ] ) ).toEqual( [
-			'2,010 to 2,020',
-		] );
 	} );
 
-	it( 'groups numbers by range, with the ones outside at either end', () => {
-		const pages = field( 'field-2', 'number' );
-		const ranges = groupBucketField( pages, {
-			field: 'field-2',
-			range: { start: 0, end: 1000, size: 250 },
-		} );
+	it( 'names options, Status groups and what only the server knows', () => {
+		const elements = [ { value: 'a', label: 'Alpha' } ];
 		expect(
-			sortedLabels( ranges, [ 304, 1200, -5, 250, 249.5, null, 999 ] )
-		).toEqual( [
-			'Under 0',
-			'0 to 250',
-			'250 to 500',
-			'750 to 1000',
-			'1000 and up',
-			'',
-		] );
-	} );
-
-	it( 'puts a date and time in its day, ranges by their start', () => {
-		const due = field( 'field-1', 'datetime' );
-		const days = groupBucketField( due, {
-			field: 'field-1',
-			granularity: 'day',
-		} );
-		expect(
-			labels( days, [
-				'2026-12-15T09:00:00Z',
-				'2026-12-15T17:30:00Z',
-				'2026-12-15T09:00:00Z/2026-12-17T09:00:00Z',
+			names( field( 'multiselect', { elements } ), {}, [
+				{ by: 'option', value: 'a' },
+				{ by: 'option', value: 'gone' },
 			] )
-		).toEqual( [ 'Dec 15, 2026', 'Dec 15, 2026', 'Dec 15, 2026' ] );
+		).toEqual( [ 'Alpha', 'gone' ] );
+		expect(
+			names(
+				field( 'select', { cortextOptionGroups: [ {} ] } ),
+				{ granularity: 'group' },
+				[ { by: 'group', value: 'in_progress' } ]
+			)
+		).toEqual( [ 'In progress' ] );
+		expect(
+			names( field( 'relation' ), {}, [
+				{ by: 'document', value: 7, label: 'Acme (2)' },
+			] )
+		).toEqual( [ 'Acme (2)' ] );
 	} );
 
-	it( 'groups by each value when the field no longer fits its bucket', () => {
-		const notes = field( 'field-1', 'text' );
-		const bucket = groupBucketField( notes, {
+	it( 'keeps the server’s order of groups, whatever their names', () => {
+		const grouped = groupBucketField( field( 'person' ), {
+			field: 'field-1',
+			direction: 'desc',
+		} );
+		const items = [ 'Zoe', 'Ada', null ].map( ( label, order ) => ( {
+			group: {
+				field: 'field-1',
+				by: 'person',
+				value: label,
+				order,
+				...( label ? { label } : {} ),
+			},
+		} ) );
+		const shown = items.map( ( item ) => grouped.getValue( { item } ) );
+		expect(
+			[ ...shown ]
+				.reverse()
+				.sort( ( a, b ) => grouped.sort( a, b, 'desc' ) )
+		).toEqual( [ 'Zoe', 'Ada', 'Empty' ] );
+	} );
+
+	it( 'doesn’t name groups after the rows of the view before', () => {
+		const month = { granularity: 'month' };
+		expect(
+			names( field( 'date' ), month, [
+				{ by: 'year', value: '2026-01-01' },
+				{ field: 'field-2', by: 'month', value: '2026-01-01' },
+			] )
+		).toEqual( [ '…', '…' ] );
+	} );
+
+	it( 'groups by each value when the property no longer gathers', () => {
+		const grouped = groupBucketField( field( 'select' ), {
 			field: 'field-1',
 			granularity: 'month',
 		} );
-		expect( bucket.id ).toBe( 'group-bucket:field-1' );
-		expect( isDefaultVisibleField( bucket ) ).toBe( false );
-		expect( labels( bucket, [ 'Draft' ] ) ).toEqual( [ 'Draft' ] );
+		expect( grouped.id ).toBe( 'group-bucket:field-1' );
+		expect( isDefaultVisibleField( grouped ) ).toBe( false );
+		const shown = [ 'b', '', 'a' ].map( ( value ) =>
+			grouped.getValue( { item: { meta: { 'field-1': value } } } )
+		);
+		expect( shown ).toEqual( [ 'b', 'Empty', 'a' ] );
 		expect(
-			withGroupBucketField( [ field( 'field-1', 'date' ) ], {
-				field: 'field-1',
-			} )
-		).toHaveLength( 1 );
+			[ ...shown ].sort( ( a, b ) => grouped.sort( a, b, 'desc' ) )
+		).toEqual( [ 'b', 'a', 'Empty' ] );
+	} );
+
+	it( 'names checkboxes and leaves ungrouped views as they are', () => {
+		const grouped = groupBucketField( field( 'boolean' ), {
+			field: 'field-1',
+		} );
+		expect(
+			[ true, false ].map( ( value ) =>
+				grouped.getValue( { item: { meta: { 'field-1': value } } } )
+			)
+		).toEqual( [ 'Checked', 'Unchecked' ] );
+		const fields = [ field( 'date' ) ];
+		expect( withGroupBucketField( fields, null ) ).toBe( fields );
+		expect( withGroupBucketField( fields, { field: 'gone' } ) ).toBe(
+			fields
+		);
 	} );
 } );
 
-describe( 'bucketed views', () => {
+describe( 'a document in several groups', () => {
+	it( 'has an id for each place', () => {
+		expect( placeId( { id: 5 } ) ).toBe( '5' );
+		expect( placeId( { id: 5, group: { repeat: 1 } } ) ).toBe( '5:1' );
+	} );
+
+	it( 'is selected and cleared from any of them', () => {
+		expect( selectedDocuments( [ '4', '5:1' ], [ '4' ] ) ).toEqual( [
+			'4',
+			'5',
+		] );
+		expect(
+			selectedDocuments( [ '4', '5' ], [ '4', '5', '5:1' ] )
+		).toEqual( [ '4' ] );
+		expect( selectedDocuments( [ '4' ], [ '4', '5', '5:1' ] ) ).toEqual( [
+			'4',
+		] );
+	} );
+} );
+
+describe( 'grouped views', () => {
 	const groupBy = {
 		field: 'field-1',
 		direction: 'desc',
 		granularity: 'month',
 	};
 
-	it( 'point DataViews at the bucket field and keep the bucket when saved', () => {
+	it( 'point DataViews at the group field and keep how it gathers when saved', () => {
 		expect( groupBucketFieldId( groupBy ) ).toBe( 'group-bucket:field-1' );
 		expect( viewWithGroupBucket( { groupBy } ).groupBy ).toEqual( {
 			field: 'group-bucket:field-1',
@@ -219,7 +213,7 @@ describe( 'bucketed views', () => {
 		).toBe( groupBy );
 	} );
 
-	it( 'let another grouping replace the bucket', () => {
+	it( 'let another grouping replace it', () => {
 		expect(
 			restoreGroupBucket( groupBy, {
 				field: 'field-3',

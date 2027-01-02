@@ -17,6 +17,7 @@ import {
 	adaptViewForDataViews,
 	layoutForType,
 	mergeDataViewsChange,
+	savedGroupBy,
 } from './dataViewAdapter';
 import {
 	BOARD_LAYOUT_TYPE,
@@ -33,7 +34,7 @@ import { resolveCalendarDateField } from './calendar/calendarGrid';
 import PublicViewTabs from './PublicViewTabs';
 import { resolveBoardGroupField } from './board/boardColumns';
 import { filterSortAndPaginateWithGroups } from './groupedFilters';
-import { withGroupBucketField } from '../utils/groupBuckets';
+import { placeId, withGroupBucketField } from '../utils/groupBuckets';
 import { sortFromList, sortList } from '../utils/viewSorts';
 
 const DEFAULT_PUBLIC_VIEW = {
@@ -404,11 +405,10 @@ export function ReadOnlyDataView( {
 			} ),
 		[ reconciledView ]
 	);
-	// A view grouped by buckets, like dates by month, groups by a field of
-	// its own.
+	// A grouped view groups by a field of its own.
 	const viewFields = useMemo(
-		() => withGroupBucketField( fields, reconciledView.groupBy ),
-		[ fields, reconciledView.groupBy ]
+		() => withGroupBucketField( fields, savedGroupBy( reconciledView ) ),
+		[ fields, reconciledView ]
 	);
 	const { data: dataFiltered, paginationInfo } = useMemo(
 		() =>
@@ -486,7 +486,7 @@ export function ReadOnlyDataView( {
 			onChangeView={ onChangeView }
 			paginationInfo={ paginationInfo }
 			defaultLayouts={ DEFAULT_LAYOUTS }
-			getItemId={ ( item ) => String( item.id ) }
+			getItemId={ placeId }
 			isLoading={ isLoading }
 		>
 			<DataViews.Layout />

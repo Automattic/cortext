@@ -20,36 +20,30 @@ import { useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import { group } from '@wordpress/icons';
 
-import { TITLE_FIELD_ID } from './dataViewColumns';
-import { DATE_GRANULARITIES, GROUP_BUCKET_PREFIX } from '../utils/groupBuckets';
+import { groupingWays, isGroupableField } from '../utils/groupBuckets';
+import { isStatusField } from './board/boardColumns';
 import './GroupSettings.scss';
 
 const NONE = '';
 const EACH_VALUE = 'each';
-const RANGES = 'range';
 const DEFAULT_RANGE = { start: 0, end: 100, size: 10 };
 
-/**
- * Whether a table, list or grid can group rows by this field: a property
- * its rows can be sorted by, apart from the title, holding one value. A
- * relation or multi-select holds a list, which would make a group of each
- * combination, and people would show as their user ids.
- *
- * @param {Object} field Field as DataViews takes it.
- * @return {boolean} Whether it can.
- */
-export function isGroupableField( field ) {
-	return (
-		field.enableSorting !== false &&
-		field.type !== 'array' &&
-		field.cortextFieldType !== 'person' &&
-		field.id !== TITLE_FIELD_ID &&
-		! field.id.startsWith( GROUP_BUCKET_PREFIX )
-	);
+// The choices for how a property's values gather, first the one it starts
+// with. A date has no group for each value, since times on one day would
+// make many. A title is nobody else's, so it starts by letter.
+function gatheringChoices( field ) {
+	const ways = groupingWays( field );
+	if ( ways.length === 0 || ways.includes( 'day' ) ) {
+		return ways;
+	}
+	return field?.id === 'title'
+		? [ ...ways, EACH_VALUE ]
+		: [ EACH_VALUE, ...ways ];
 }
 
-function isDateField( field ) {
-	return field?.type === 'date' || field?.type === 'datetime';
+function startingChoice( field ) {
+	const choices = gatheringChoices( field );
+	return choices.includes( 'day' ) ? 'day' : choices[ 0 ];
 }
 
 /**
@@ -102,35 +96,42 @@ export default function GroupSettings( { fields, groupBy, onChange } ) {
 		( candidate ) => candidate.id === groupBy?.field
 	);
 	const current = field ? groupBy : null;
-	const isNumber = field?.type === 'number';
-	// A bucket the property's type no longer takes, like a range on a
-	// property that became text, goes with the next change.
-	const update = ( changes ) => {
-		const next = { ...current, ...changes };
-		if ( ! isNumber ) {
-			delete next.range;
+	const choices = gatheringChoices( field );
+	let gathering = startingChoice( field );
+	if ( choices.includes( groupBy?.granularity ) ) {
+		gathering = groupBy.granularity;
+	} else if ( choices.includes( 'range' ) && groupBy?.range ) {
+		gathering = 'range';
+	} else if ( choices.includes( EACH_VALUE ) ) {
+		gathering = EACH_VALUE;
+	}
+	// How values gather, as the view saves it. One the property's type no
+	// longer takes, like a range on a property that became text, goes with
+	// the next change.
+	const gatheringState = ( way, range ) => {
+		if ( way === 'range' ) {
+			return { range: range ?? DEFAULT_RANGE };
 		}
-		if ( ! isDateField( field ) ) {
-			delete next.granularity;
-		}
-		onChange( next );
+		return way && way !== EACH_VALUE ? { granularity: way } : {};
 	};
-	const range = isNumber ? current?.range ?? null : null;
+	const update = ( { direction, way = gathering, range } ) =>
+		onChange( {
+			field: field.id,
+			direction: direction ?? current.direction ?? 'asc',
+			...gatheringState( way, range ?? current.range ),
+		} );
+	const range = gathering === 'range' ? current.range : null;
 
 	const pickField = ( fieldId ) => {
 		const picked = groupFields.find(
 			( candidate ) => candidate.id === fieldId
 		);
-		// A date starts with a group per day, so times on the same day
-		// share one.
 		onChange(
 			picked
 				? {
 						field: fieldId,
 						direction: current?.direction ?? 'asc',
-						...( isDateField( picked )
-							? { granularity: 'day' }
-							: {} ),
+						...gatheringState( startingChoice( picked ) ),
 				  }
 				: null
 		);
@@ -145,16 +146,27 @@ export default function GroupSettings( { fields, groupBy, onChange } ) {
 			update( { range: next } );
 		}
 	};
-	const dateLabels = {
+	const wayLabels = {
+		[ EACH_VALUE ]: isStatusField( field )
+			? __( 'Option', 'cortext' )
+			: __( 'Value', 'cortext' ),
+		relative: __( 'Distance from today', 'cortext' ),
 		day: __( 'Day', 'cortext' ),
 		week: __( 'Week', 'cortext' ),
 		month: __( 'Month', 'cortext' ),
 		year: __( 'Year', 'cortext' ),
+		range: __( 'Range', 'cortext' ),
+		letter: __( 'First letter', 'cortext' ),
+		group: __( 'Status group', 'cortext' ),
 	};
 
 	return (
 		<Dropdown
-			popoverProps={ { placement: 'bottom-end', offset: 9 } }
+			popoverProps={ {
+				placement: 'bottom-end',
+				offset: 9,
+				shift: true,
+			} }
 			renderToggle={ ( { isOpen, onToggle } ) => (
 				<Button
 					size="compact"
@@ -198,51 +210,35 @@ export default function GroupSettings( { fields, groupBy, onChange } ) {
 							] }
 							onChange={ pickField }
 						/>
-						{ isDateField( field ) ? (
+						{ choices.length > 2 ? (
+							<SelectControl
+								__next40pxDefaultSize
+								__nextHasNoMarginBottom
+								label={ __( 'One group per', 'cortext' ) }
+								value={ gathering }
+								options={ choices.map( ( value ) => ( {
+									value,
+									label: wayLabels[ value ],
+								} ) ) }
+								onChange={ ( way ) => update( { way } ) }
+							/>
+						) : null }
+						{ choices.length === 2 ? (
 							<ToggleGroupControl
 								__next40pxDefaultSize
 								__nextHasNoMarginBottom
 								isBlock
 								label={ __( 'One group per', 'cortext' ) }
-								value={ current.granularity }
-								onChange={ ( granularity ) =>
-									update( { granularity } )
-								}
+								value={ gathering }
+								onChange={ ( way ) => update( { way } ) }
 							>
-								{ DATE_GRANULARITIES.map( ( value ) => (
+								{ choices.map( ( value ) => (
 									<ToggleGroupControlOption
 										key={ value }
 										value={ value }
-										label={ dateLabels[ value ] }
+										label={ wayLabels[ value ] }
 									/>
 								) ) }
-							</ToggleGroupControl>
-						) : null }
-						{ isNumber ? (
-							<ToggleGroupControl
-								__next40pxDefaultSize
-								__nextHasNoMarginBottom
-								isBlock
-								label={ __( 'One group per', 'cortext' ) }
-								value={ range ? RANGES : EACH_VALUE }
-								onChange={ ( way ) => {
-									const next = { ...current };
-									if ( way === RANGES ) {
-										next.range = range ?? DEFAULT_RANGE;
-									} else {
-										delete next.range;
-									}
-									onChange( next );
-								} }
-							>
-								<ToggleGroupControlOption
-									value={ EACH_VALUE }
-									label={ __( 'Value', 'cortext' ) }
-								/>
-								<ToggleGroupControlOption
-									value={ RANGES }
-									label={ __( 'Range', 'cortext' ) }
-								/>
 							</ToggleGroupControl>
 						) : null }
 						{ range ? (

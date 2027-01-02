@@ -79,13 +79,17 @@ function groupColumn( group ) {
 // the board. A multiselect row shows up in the column of each of its values.
 //
 // `statusColumns: 'groups'` gives a Status one column per workflow group
-// (To-do, In progress, Done) instead of one per option.
+// (To-do, In progress, Done) instead of one per option. `reverseColumns` goes
+// from the last option to the first; "No <property>" stays ahead either way.
+// `hideEmptyColumns` leaves out the ones without rows, unless that leaves none.
 export function boardColumns(
 	rows,
 	field,
 	{
 		elements = field?.cortextElements ?? field?.elements ?? [],
 		statusColumns = 'options',
+		reverseColumns = false,
+		hideEmptyColumns = false,
 	} = {}
 ) {
 	if ( ! field ) {
@@ -147,9 +151,15 @@ export function boardColumns(
 		}
 	}
 
-	return [
+	const valueColumns = [ ...columns, ...unknownColumns ];
+	if ( reverseColumns ) {
+		valueColumns.reverse();
+	}
+	const allColumns = [
 		...( noValue.rows.length > 0 ? [ noValue ] : [] ),
-		...columns,
-		...unknownColumns,
+		...valueColumns,
 	];
+	return hideEmptyColumns && rows.length > 0
+		? allColumns.filter( ( column ) => column.rows.length > 0 )
+		: allColumns;
 }

@@ -16,6 +16,7 @@ namespace Cortext\Tests\Database;
 
 use Cortext\FieldValues\DateTimeValue;
 use Cortext\FieldValues\FieldValueIndex;
+use Cortext\Fields\OptionGroups;
 use Cortext\FieldValues\PersonGuests;
 use Cortext\PostType\Document;
 use Cortext\SubItems;
@@ -512,6 +513,248 @@ final class Test_Rows_Query extends TestCase {
 		$this->assertCount( 4, $this->titles_where( $collection_id, 'created_at', 'afterInc', 'relative:today' ) );
 	}
 
+	/**
+	 * What a grouped view shows: its groups in order, with the titles in each.
+	 *
+	 * @param int   $collection_id Collection.
+	 * @param array $group         Grouping.
+	 * @return array<string,string[]>
+	 */
+	private function groups( int $collection_id, array $group ): array {
+		$groups = array();
+		foreach ( $this->read(
+			array(
+				'trait' => $collection_id,
+				'group' => $group,
+				'sort'  => array(
+					'field'     => 'title',
+					'direction' => 'desc',
+				),
+			)
+		)['rows'] as $row ) {
+			$value = $row['group']['label'] ?? $row['group']['value'];
+			$name  = is_array( $value ) ? implode( ' to ', array_map( static fn( mixed $end ): string => (string) ( $end ?? '…' ), $value ) ) : (string) $value;
+			$groups[ $name ][] = $row['title']['raw'];
+		}
+		return $groups;
+	}
+
+	public function test_dates_numbers_and_text_gather_in_groups_that_keep_the_sort(): void {
+		$collection_id = self::create_collection( 'Gathered' );
+		foreach (
+			array(
+				'day'    => 'date',
+				'moment' => 'datetime',
+				'price'  => 'number',
+			) as $name => $type
+		) {
+			self::$keys[ $name ] = self::create_property( $collection_id, $name, $type );
+		}
+		$rows = array(
+			'Élan'  => array( '2026-02-03', '2026-02-03T23:30:00+00:00', '-5' ),
+			'eagle' => array( '2026-02-28/2026-03-02', '2026-02-28T23:30:00+00:00', '12' ),
+			'42'    => array( '2026-03-01', '2026-03-01T00:30:00+00:00', '19.5' ),
+			'Bear'  => array( '2025-03-01', '2025-03-01T00:30:00+00:00', '30' ),
+			'Ant'   => array( '', '', '' ),
+		);
+		foreach ( $rows as $title => list( $day, $moment, $price ) ) {
+			self::create_row(
+				$collection_id,
+				(string) $title,
+				array(
+					'day'    => $day,
+					'moment' => $moment,
+					'price'  => $price,
+				)
+			);
+		}
+
+		$months = array(
+			'2025-03-01' => array( 'Bear' ),
+			'2026-02-01' => array( 'Élan', 'eagle' ),
+			'2026-03-01' => array( '42' ),
+			''           => array( 'Ant' ),
+		);
+		$group  = array(
+			'field'       => 'day',
+			'granularity' => 'month',
+		);
+		$found  = $this->groups( $collection_id, $group );
+		$this->assertSame( array_keys( $months ), array_keys( $found ) );
+		foreach ( $months as $month => $titles ) {
+			$this->assertEqualsCanonicalizing( $titles, $found[ $month ] );
+		}
+		$this->assertSame( array( '2026-01-01', '2025-01-01', '' ), array_map( 'strval', array_keys( $this->groups( $collection_id, array( 'granularity' => 'year', 'direction' => 'desc' ) + $group ) ) ) );
+
+		// A date and time counts on the day it is on the site.
+		$timezone = get_option( 'timezone_string' );
+		update_option( 'timezone_string', 'America/Bogota' );
+		$this->assertSame( array( '2025-02-01', '2026-02-01', '' ), array_keys( $this->groups( $collection_id, array( 'field' => 'moment' ) + $group ) ) );
+		update_option( 'timezone_string', $timezone );
+
+		$start = get_option( 'start_of_week' );
+		update_option( 'start_of_week', 1 );
+		$this->assertSame( array( '2025-02-24', '2026-02-02', '2026-02-23', '' ), array_keys( $this->groups( $collection_id, array( 'granularity' => 'week' ) + $group ) ) );
+		update_option( 'start_of_week', $start );
+
+		$this->assertSame(
+			array(
+				'… to 0'   => array( 'Élan' ),
+				'10 to 20' => array( 'eagle', '42' ),
+				'20 to …'  => array( 'Bear' ),
+				''         => array( 'Ant' ),
+			),
+			$this->groups(
+				$collection_id,
+				array(
+					'field' => 'price',
+					'range' => array(
+						'start' => '0',
+						'end'   => '20',
+						'size'  => '10',
+					),
+				)
+			)
+		);
+		$letters = $this->groups(
+			$collection_id,
+			array(
+				'field'       => 'title',
+				'granularity' => 'letter',
+			)
+		);
+		$this->assertSame( array( '#', 'A', 'B', 'E' ), array_keys( $letters ) );
+		$this->assertCount( 2, $letters['E'] );
+	}
+
+	public function test_dates_gather_by_how_far_they_are_from_today(): void {
+		$collection_id     = self::create_collection( 'From today' );
+		self::$keys['due'] = self::create_property( $collection_id, 'due', 'date' );
+		$today             = current_datetime()->setTime( 12, 0 );
+		foreach ( array( -400, -31, -30, -8, -7, -2, -1, 0, 1, 2, 7, 8, 30, 31, 400 ) as $days ) {
+			self::create_row( $collection_id, (string) $days, array( 'due' => $today->modify( sprintf( '%+d days', $days ) )->format( 'Y-m-d' ) ) );
+		}
+		$found = $this->groups(
+			$collection_id,
+			array(
+				'field'       => 'due',
+				'granularity' => 'relative',
+			)
+		);
+
+		$this->assertSame(
+			array( array( '-400' ), array( '-31' ), array( '-8', '-30' ), array( '-7', '-2' ), array( '-1' ), array( '0' ), array( '1' ), array( '7', '2' ), array( '8', '30' ), array( '31' ), array( '400' ) ),
+			array_map(
+				static function ( array $titles ): array {
+					rsort( $titles, SORT_STRING );
+					return $titles;
+				},
+				array_values( $found )
+			)
+		);
+		$this->assertSame( array( 'past_30_days', 'past_7_days', 'yesterday', 'today', 'tomorrow', 'next_7_days', 'next_30_days' ), array_slice( array_keys( $found ), 2, 7 ) );
+	}
+
+	public function test_a_status_gathers_by_its_groups(): void {
+		$collection_id       = self::create_collection( 'By status' );
+		self::$keys['state'] = self::create_property( $collection_id, 'state', 'select' );
+		$field_id            = (int) substr( self::$keys['state'], 6 );
+		update_post_meta(
+			$field_id,
+			'options',
+			wp_json_encode(
+				array(
+					array( 'value' => 'idea', 'group' => 'todo' ),
+					array( 'value' => 'next', 'group' => 'todo' ),
+					array( 'value' => 'shipped', 'group' => 'done' ),
+				)
+			)
+		);
+		foreach ( array( 'A' => 'shipped', 'B' => 'next', 'C' => 'idea', 'D' => 'from before', 'E' => '' ) as $title => $value ) {
+			self::create_row( $collection_id, $title, array( 'state' => $value ) );
+		}
+		$group = array(
+			'field'       => 'state',
+			'granularity' => 'group',
+		);
+		update_post_meta( $field_id, OptionGroups::META_KEY, 1 );
+		$this->assertSame(
+			array(
+				'done' => array( 'A' ),
+				'todo' => array( 'D', 'C', 'B' ),
+				''     => array( 'E' ),
+			),
+			$this->groups( $collection_id, $group + array( 'direction' => 'desc' ) )
+		);
+
+		// Once it's a plain select again, each option is a group.
+		delete_post_meta( $field_id, OptionGroups::META_KEY );
+		$this->assertSame( array( 'C', 'B', 'A', 'D', 'E' ), $this->titles( array( 'trait' => $collection_id, 'group' => $group ) ) );
+	}
+
+	public function test_a_document_shows_in_the_group_of_each_value_it_has(): void {
+		$collection_id = self::create_collection( 'Several' );
+		foreach ( array( 'tags' => 'multiselect', 'team' => 'person' ) as $name => $type ) {
+			self::$keys[ $name ] = self::create_property( $collection_id, $name, $type );
+		}
+		update_post_meta( (int) substr( self::$keys['tags'], 6 ), 'options', wp_json_encode( array( array( 'value' => 'red' ), array( 'value' => 'blue' ) ) ) );
+		$both = self::create_row( $collection_id, 'Both', array( 'tags' => array( 'blue', 'red' ), 'team' => '1' ) );
+		self::create_row( $collection_id, 'Only blue', array( 'tags' => 'blue' ) );
+		self::create_row( $collection_id, 'Plain' );
+		add_post_meta( $both, PersonGuests::key( (int) substr( self::$keys['team'], 6 ) ), wp_slash( '[{"name":"Zoe","email":"zoe@example.com"}]' ) );
+
+		$this->assertSame(
+			array(
+				'red'  => array( 'Both' ),
+				'blue' => array( 'Only blue', 'Both' ),
+				''     => array( 'Plain' ),
+			),
+			$this->groups( $collection_id, array( 'field' => 'tags' ) )
+		);
+		$this->assertSame( array( get_userdata( 1 )->display_name, 'Zoe', '' ), array_keys( $this->groups( $collection_id, array( 'field' => 'team' ) ) ) );
+
+		// Pages fill with places, and the total counts documents.
+		$params = array(
+			'trait'    => $collection_id,
+			'group'    => array( 'field' => 'tags' ),
+			'per_page' => 2,
+		);
+		$first  = $this->read( $params );
+		$second = $this->read( $params + array( 'page' => 2 ) );
+		$this->assertSame( array( 'Both', 'Both' ), $first['titles'] );
+		$this->assertSame( array( null, 1 ), array( $first['rows'][0]['group']['repeat'] ?? null, $first['rows'][1]['group']['repeat'] ?? null ) );
+		$this->assertSame( array( 'Only blue', 'Plain' ), $second['titles'] );
+		$this->assertSame( array( 3, 2 ), array( $first['total'], $first['totalPages'] ) );
+	}
+
+	public function test_groups_of_related_documents_name_the_ones_the_reader_sees(): void {
+		$author_id       = (int) wp_insert_user(
+			array(
+				'user_login' => uniqid( 'author' ),
+				'user_pass'  => 'x',
+				'role'       => 'author',
+			)
+		);
+		list( $tasks ) = self::create_linked_tasks( $author_id );
+		$group         = array( 'field' => 'client' );
+
+		$this->assertSame(
+			array(
+				'Acme' => array( 'For both', 'For Acme' ),
+				'Bolt' => array( 'For both' ),
+				''     => array( 'For nobody', 'For Gone' ),
+			),
+			$this->groups( $tasks, $group )
+		);
+
+		wp_set_current_user( $author_id );
+		try {
+			$this->assertSame( array( '' => array( 'For nobody', 'For Gone', 'For both', 'For Acme' ) ), $this->groups( $tasks, $group ) );
+		} finally {
+			wp_set_current_user( 1 );
+		}
+	}
+
 	public function test_a_cleared_number_is_not_zero(): void {
 		$collection_id        = self::create_collection( 'Cleared' );
 		self::$keys['amount'] = self::create_property( $collection_id, 'amount', 'number' );
@@ -988,7 +1231,7 @@ final class Test_Rows_Query extends TestCase {
 
 	/**
 	 * @param array $params Request params, with property names for keys.
-	 * @return array{titles:string[],total:int,totalPages:int}
+	 * @return array{titles:string[],rows:array,total:int,totalPages:int}
 	 */
 	private function read( array $params ): array {
 		$request = new WP_REST_Request( 'GET', '/cortext/v1/rows' );
@@ -1003,6 +1246,7 @@ final class Test_Rows_Query extends TestCase {
 
 		return array(
 			'titles'     => array_map( static fn( array $row ): string => $row['title']['raw'], $data['rows'] ),
+			'rows'       => $data['rows'],
 			'total'      => $data['total'],
 			'totalPages' => $data['totalPages'],
 		);
