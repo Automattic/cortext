@@ -1,16 +1,28 @@
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { Button, Icon } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
-import { brush, chartBar, mapMarker, plugins, upload } from '@wordpress/icons';
+import {
+	brush,
+	chartBar,
+	connection,
+	mapMarker,
+	plugins,
+	upload,
+} from '@wordpress/icons';
 
 import SidebarScreenHeader from './SidebarScreenHeader';
 import {
+	SETTINGS_AI_TOOLS_URI,
 	SETTINGS_EXPERIMENTS_URI,
 	SETTINGS_IMPORT_URI,
 	SETTINGS_MAPS_URI,
 	SETTINGS_USAGE_STATS_URI,
 } from '../router/useResolveEntity';
-import { canChangeUsageStats, canManageCortextSettings } from '../settings';
+import {
+	canChangeAiTools,
+	canChangeUsageStats,
+	canManageCortextSettings,
+} from '../settings';
 
 const NAV_ITEMS = [
 	{
@@ -18,6 +30,13 @@ const NAV_ITEMS = [
 		uri: SETTINGS_IMPORT_URI,
 		icon: upload,
 		label: () => __( 'Import', 'cortext' ),
+	},
+	{
+		key: 'ai-tools',
+		uri: SETTINGS_AI_TOOLS_URI,
+		icon: connection,
+		label: () => __( 'Connected apps', 'cortext' ),
+		isEnabled: canChangeAiTools,
 	},
 	{
 		key: 'experiments',
