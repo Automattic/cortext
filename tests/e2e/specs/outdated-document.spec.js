@@ -441,6 +441,96 @@ test.describe( 'Opening a document that changed elsewhere', () => {
 		} );
 	} );
 
+	test.describe( 'a new collection, which saves its columns when it opens', () => {
+		const conflict = ( page ) =>
+			page.getByRole( 'button', { name: 'Keep my changes' } );
+
+		// The check waits until the columns are saved, and starts from the
+		// collection as it was before.
+		const changeIconWhileItOpens = async ( { admin, page }, meanwhile ) => {
+			let check;
+			const checked = new Promise( ( resolve ) => {
+				check = resolve;
+			} );
+			await page.route(
+				isLockRequest( collection.id ),
+				async ( route ) => {
+					await checked;
+					await route.continue();
+				}
+			);
+			const answer = page.waitForResponse( ( response ) =>
+				isLockRequest( collection.id )( new URL( response.url() ) )
+			);
+			const columns = page.waitForResponse(
+				( response ) =>
+					decodeURIComponent( response.url() ).includes(
+						`/collections/${ collection.id }/views`
+					) &&
+					( response.request().method() === 'PUT' ||
+						response.request().headers()[
+							'x-http-method-override'
+						] === 'PUT' )
+			);
+			await visit( admin, collection.id );
+			expect( ( await columns ).ok() ).toBe( true );
+			await page.evaluate( ( id ) => {
+				window.wp.data
+					.dispatch( 'core' )
+					.editEntityRecord( 'postType', 'crtxt_document', id, {
+						meta: {
+							cortext_document_icon: JSON.stringify( {
+								type: 'emoji',
+								value: 'P',
+							} ),
+						},
+					} );
+			}, collection.id );
+			await meanwhile?.();
+			check();
+			await answer;
+		};
+
+		test( "isn't taken for a change made elsewhere", async ( {
+			admin,
+			page,
+			requestUtils,
+		} ) => {
+			await changeIconWhileItOpens( { admin, page } );
+			await expect
+				.poll(
+					async () =>
+						( await read( requestUtils, collection.id ) ).meta
+							.cortext_document_icon
+				)
+				.toContain( 'emoji' );
+			await expect( conflict( page ) ).toBeHidden();
+		} );
+
+		test( 'still asks about a title changed elsewhere meanwhile', async ( {
+			admin,
+			page,
+			requestUtils,
+		} ) => {
+			await changeIconWhileItOpens( { admin, page }, () =>
+				change( requestUtils, collection.id, {
+					title: 'Title from elsewhere',
+				} )
+			);
+			await expect( conflict( page ) ).toBeVisible();
+			await conflict( page ).click();
+			await expect
+				.poll( async () => {
+					const { meta, title } = await read(
+						requestUtils,
+						collection.id
+					);
+					return [ !! meta.cortext_document_icon, title.raw ];
+				} )
+				.toEqual( [ true, 'Title from elsewhere' ] );
+		} );
+	} );
+
 	test( "doesn't read an unchanged document again", async ( {
 		admin,
 		page,
