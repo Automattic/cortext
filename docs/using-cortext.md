@@ -75,7 +75,7 @@ flowchart TB
 
 - **Draft.** A new document without a title is a draft, with no Publish button. It becomes private the first time it's saved with a title.
 - **Private.** Only people in Cortext can open it: its author, and the site's administrators and editors. Private doesn't mean "only me".
-- **Published.** Anyone can open it on your site.
+- **Published.** Anyone can open it on your site. Where a mention or a property names a document they can't open, they see "Private document" instead of its title.
 - **Archive and Trash.** Unarchiving or restoring a document brings back the state it had, so a published one is public again.
 
 Documents in a collection start private too, even without a title. A published view shows visitors the documents that view shows, private ones included, though they can't open them.

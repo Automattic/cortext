@@ -52,7 +52,10 @@ final class Evaluator {
 	 * @throws FormulaEvalError When evaluation fails.
 	 */
 	public function evaluate( array $ast, WP_Post $row ): array {
-		return $this->evaluate_node( $ast, $row );
+		return Functions::for_reader(
+			$this->live->public_view ?? false,
+			fn(): array => $this->evaluate_node( $ast, $row )
+		);
 	}
 
 	/**
@@ -101,6 +104,12 @@ final class Evaluator {
 			$document    = $document_id > 0 ? get_post( $document_id ) : null;
 			unset( $node['of'] );
 			if ( $document instanceof WP_Post ) {
+				if ( 'system' === ( $node['source'] ?? '' ) && 'title' === ( $node['key'] ?? '' ) ) {
+					return array(
+						'value' => Functions::linked_title( $document ),
+						'type'  => $type,
+					);
+				}
 				return $this->evaluate_prop( $node, $document );
 			}
 			return array(

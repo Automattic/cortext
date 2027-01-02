@@ -1601,7 +1601,7 @@ final class Documents {
 		// Clean what was saved first, then draw the tokens: the renderers'
 		// markup is escaped, and keeps the styles their icons are drawn with.
 		$html = wp_kses( excerpt_remove_blocks( $content ), self::EXCERPT_TAGS );
-		$html = ( new MentionRenderer() )->refresh_mentions( $html );
+		$html = ( new MentionRenderer( false ) )->refresh_mentions( $html );
 		$html = ( new PropertyRenderer() )->with_names( $html );
 
 		$links = new \WP_HTML_Tag_Processor( $html );

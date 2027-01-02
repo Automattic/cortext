@@ -24,6 +24,16 @@ use WP_User;
 
 final class MentionRenderer {
 
+	/**
+	 * Creates a renderer for a published page, or for a read inside Cortext.
+	 *
+	 * @param bool $on_published_page Whether the text goes on a published
+	 *                                page, which leaves out the titles of
+	 *                                documents the reader can't open. Inside
+	 *                                Cortext, a mention keeps its saved text.
+	 */
+	public function __construct( private bool $on_published_page = true ) {}
+
 	public function register(): void {
 		add_filter( 'the_content', array( $this, 'refresh_mentions' ), 12 );
 	}
@@ -187,6 +197,20 @@ final class MentionRenderer {
 		$id       = (int) ( $matches['id'] ?? 0 );
 		$snapshot = wp_strip_all_tags( (string) ( $matches['inner'] ?? '' ) );
 		$post     = get_post( $id );
+
+		if (
+			$this->on_published_page
+			&& $post instanceof WP_Post
+			&& post_type_supports( $post->post_type, 'cortext-document' )
+			&& PrivateTitles::is_hidden( $post )
+		) {
+			// The saved label is the document's title, kept up to date while
+			// it's private.
+			return sprintf(
+				'<span class="cortext-mention cortext-mention--private">%s</span>',
+				esc_html( PrivateTitles::label() )
+			);
+		}
 
 		if ( ! $this->can_render_target( $post, $id ) ) {
 			return sprintf(

@@ -169,6 +169,7 @@ final class Test_Frontend_Mention_Renderer extends BaseTestCase {
 	}
 
 	public function test_trashed_target_renders_saved_label_as_missing_mention(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$target = $this->create_document( 'Trashed' );
 		wp_trash_post( $target );
 		$html = sprintf(
@@ -186,6 +187,7 @@ final class Test_Frontend_Mention_Renderer extends BaseTestCase {
 	}
 
 	public function test_archived_target_renders_saved_label_as_missing_mention(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$target = $this->create_document( 'Archived' );
 		wp_update_post(
 			array(
@@ -228,28 +230,30 @@ final class Test_Frontend_Mention_Renderer extends BaseTestCase {
 		);
 	}
 
-	public function test_unreadable_private_target_renders_saved_label_as_missing_mention(): void {
-		$target = (int) wp_insert_post(
-			array(
-				'post_type'   => Document::POST_TYPE,
-				'post_status' => 'private',
-				'post_title'  => 'Secret title',
-				'post_name'   => 'secret-title',
-			)
-		);
-		wp_set_current_user( $this->create_user( 'subscriber' ) );
-		$html = sprintf(
-			'<p><a class="cortext-mention" data-crtxt-mention="%d" href="old">Snapshot</a></p>',
-			$target
-		);
+	public function test_documents_the_viewer_cannot_open_do_not_show_their_title(): void {
+		foreach ( array( 'private', 'draft', Documents::STATUS_ARCHIVED, 'trash' ) as $status ) {
+			$target = (int) wp_insert_post(
+				array(
+					'post_type'   => Document::POST_TYPE,
+					'post_status' => $status,
+					'post_title'  => 'Secret title',
+				)
+			);
+			// The editor keeps the saved label up to date with the title.
+			$html = sprintf(
+				'<p>Ask <a class="cortext-mention" data-crtxt-mention="%d" href="old">Secret title</a> first</p>',
+				$target
+			);
 
-		$rendered = $this->renderer->refresh_mentions( $html );
-
-		$this->assertStringContainsString(
-			'<span class="cortext-mention cortext-mention--missing">Snapshot</span>',
-			$rendered
-		);
-		$this->assertStringNotContainsString( 'Secret title', $rendered );
+			foreach ( array( 0, $this->create_user( 'subscriber' ) ) as $user_id ) {
+				wp_set_current_user( $user_id );
+				$this->assertSame(
+					'<p>Ask <span class="cortext-mention cortext-mention--private">Private document</span> first</p>',
+					$this->renderer->refresh_mentions( $html ),
+					$status
+				);
+			}
+		}
 	}
 
 	public function test_readable_private_target_shows_its_plain_title(): void {

@@ -37,6 +37,7 @@ use Cortext\Frontend\AdminBar;
 use Cortext\Frontend\Assets;
 use Cortext\Frontend\DesktopDocumentLinks;
 use Cortext\Frontend\MentionRenderer;
+use Cortext\Frontend\PrivateTitles;
 use Cortext\Frontend\PropertyRenderer;
 use Cortext\Frontend\PublicAuthor;
 use Cortext\Frontend\Template;
@@ -181,6 +182,7 @@ final class Plugin {
 		( new AdminBar() )->register();
 		( new PublicAuthor() )->register();
 		( new MentionRenderer() )->register();
+		( new PrivateTitles() )->register();
 		( new PropertyRenderer( $property_text ) )->register();
 		( new ToDoListRenderer() )->register();
 		( new Template() )->register();

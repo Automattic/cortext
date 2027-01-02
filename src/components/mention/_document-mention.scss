@@ -83,4 +83,9 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 		background: transparent;
 		text-decoration: line-through;
 	}
+
+	&--private {
+		color: var(--cortext-gray-700);
+		text-decoration: none;
+	}
 }

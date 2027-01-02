@@ -11,6 +11,7 @@ namespace Cortext\Formula;
 
 use Cortext\Fields\DateValue;
 use Cortext\FieldValues\DateTimeValue;
+use Cortext\Frontend\PrivateTitles;
 use DateTimeImmutable;
 use DateTimeZone;
 
@@ -19,6 +20,13 @@ use DateTimeZone;
 // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
 
 final class Functions {
+
+	/**
+	 * Whether the formula being calculated goes on a published page.
+	 *
+	 * @var bool
+	 */
+	private static bool $is_public = false;
 
 	/**
 	 * Longest text `repeat()`, `padStart()` and `padEnd()` make.
@@ -947,6 +955,33 @@ final class Functions {
 	}
 
 	/**
+	 * Runs a calculation, for a published page or not.
+	 *
+	 * @template T
+	 * @param bool         $is_public Whether what it gives goes on a published page.
+	 * @param callable():T $calculate Calculates the formula.
+	 * @return T
+	 */
+	public static function for_reader( bool $is_public, callable $calculate ): mixed {
+		$previous        = self::$is_public;
+		self::$is_public = $is_public;
+		try {
+			return $calculate();
+		} finally {
+			self::$is_public = $previous;
+		}
+	}
+
+	/**
+	 * The title of a document a relation links to, as the reader can see it.
+	 *
+	 * @param \WP_Post $document Linked document.
+	 */
+	public static function linked_title( \WP_Post $document ): string {
+		return self::$is_public && PrivateTitles::is_hidden( $document ) ? PrivateTitles::label() : $document->post_title;
+	}
+
+	/**
 	 * A value as text. A document is its title.
 	 *
 	 * @param array{value:mixed,type?:string} $arg
@@ -961,7 +996,7 @@ final class Functions {
 		}
 		if ( self::is_page( (string) ( $arg['type'] ?? '' ) ) ) {
 			$document = get_post( (int) $value );
-			return $document instanceof \WP_Post ? $document->post_title : '';
+			return $document instanceof \WP_Post ? self::linked_title( $document ) : '';
 		}
 		if ( is_bool( $value ) ) {
 			return $value ? 'true' : 'false';
