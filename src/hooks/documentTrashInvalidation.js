@@ -2,11 +2,13 @@ import { useEffect } from '@wordpress/element';
 
 export const DOCUMENT_TRASH_CHANGED_EVENT = 'cortext:document-trash-changed';
 
-export function notifyDocumentTrashChanged() {
+export function notifyDocumentTrashChanged( detail = {} ) {
 	if ( typeof window === 'undefined' ) {
 		return;
 	}
-	window.dispatchEvent( new CustomEvent( DOCUMENT_TRASH_CHANGED_EVENT ) );
+	window.dispatchEvent(
+		new CustomEvent( DOCUMENT_TRASH_CHANGED_EVENT, { detail } )
+	);
 }
 
 export function useDocumentTrashInvalidation( onInvalidate ) {
@@ -14,8 +16,8 @@ export function useDocumentTrashInvalidation( onInvalidate ) {
 		if ( typeof window === 'undefined' ) {
 			return undefined;
 		}
-		const listener = () => {
-			onInvalidate?.();
+		const listener = ( event ) => {
+			onInvalidate?.( event.detail ?? {} );
 		};
 		window.addEventListener( DOCUMENT_TRASH_CHANGED_EVENT, listener );
 		return () => {

@@ -236,6 +236,22 @@ describe( 'EntityRoute', () => {
 		expect( mockListsAsked ).toEqual( new Set( [ 'first page' ] ) );
 	} );
 
+	it( 'goes from Trash to the first document without showing the empty pane', () => {
+		mockPages.records = [ { id: 7, slug: 'welcome', parent: 0 } ];
+		mockSplat = 'trash';
+		const { rerender } = render( <EntityRoute /> );
+
+		mockSplat = '';
+		rerender( <EntityRoute /> );
+
+		expect( mockNavigate ).toHaveBeenCalledWith( {
+			to: '/$',
+			params: { _splat: 'welcome-7' },
+			replace: true,
+		} );
+		expect( heldTransitions ).toHaveLength( 0 );
+	} );
+
 	it( "looks through every document when the first one can't be read", async () => {
 		mockAllPages.records = [ { id: 9, slug: 'mine', parent: 4 } ];
 		render( <EntityRoute /> );
