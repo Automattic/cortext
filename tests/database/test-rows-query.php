@@ -219,6 +219,57 @@ final class Test_Rows_Query extends TestCase {
 	}
 
 	/**
+	 * A text property that became a number keeps the text it had.
+	 *
+	 * @dataProvider stores
+	 *
+	 * @param bool $indexed Whether the index answers.
+	 */
+	public function test_number_filters_leave_out_text_and_empty_values( bool $indexed ): void {
+		$collection_id = self::create_collection( 'Camping gear' );
+		$weight        = self::create_property( $collection_id, 'Weight', 'number' );
+		foreach ( array( '5', '-3', ' 1.5', '2e1', '45', '12 kg', '1,5', '' ) as $value ) {
+			add_post_meta( self::create_row( $collection_id, "Weighs {$value}" ), $weight, $value );
+		}
+		( new FieldValueIndex() )->rebuild_collections( array( $collection_id ), true );
+		update_option( self::INDEX_OPTION, $indexed ? '1' : '0' );
+		$less_than_30 = array(
+			'field'    => $weight,
+			'operator' => 'lessThan',
+			'value'    => 30,
+		);
+		$expected     = array( 'Weighs  1.5', 'Weighs -3', 'Weighs 2e1', 'Weighs 5' );
+		$titles       = function ( array $params ) use ( $collection_id ): array {
+			$titles = $this->titles( $params + array( 'trait' => $collection_id ) );
+			sort( $titles );
+			return $titles;
+		};
+
+		$this->assertSame( $expected, $titles( array( 'filters' => array( $less_than_30 ) ) ) );
+		$this->assertSame(
+			$expected,
+			$titles(
+				array(
+					'filters' => array( $less_than_30 ),
+					'search'  => 'weighs',
+				)
+			)
+		);
+		$either = array(
+			'relation' => 'OR',
+			'filters'  => array(
+				$less_than_30,
+				array(
+					'field'    => $weight,
+					'operator' => 'greaterThan',
+					'value'    => 100,
+				),
+			),
+		);
+		$this->assertSame( $expected, $titles( array( 'filters' => array( $either ) ) ) );
+	}
+
+	/**
 	 * @dataProvider stores
 	 *
 	 * @param bool $indexed Whether the index answers.
