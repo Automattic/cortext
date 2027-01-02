@@ -298,13 +298,13 @@ abstract class Upload {
 			$parts                  = 'export.zip' === $this->state['queue'][0] && $this->state['parts'];
 
 			$entries = $zip->count();
-			if ( $entries > self::MAX_ENTRIES ) {
+			if ( $entries > static::MAX_ENTRIES ) {
 				$zip->close();
 				return $this->fail(
 					sprintf(
 						/* translators: %s: number of files */
 						__( 'This file has more files inside than the site takes (%s).', 'cortext' ),
-						number_format_i18n( self::MAX_ENTRIES )
+						number_format_i18n( static::MAX_ENTRIES )
 					)
 				);
 			}

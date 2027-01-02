@@ -31,6 +31,12 @@ final class Export extends Upload {
 	protected const OPTION_PREFIX = 'cortext_notion_export_';
 
 	/**
+	 * No limit on entries: Notion has workspaces that big, and the size
+	 * limit still counts.
+	 */
+	protected const MAX_ENTRIES = PHP_INT_MAX;
+
+	/**
 	 * What a file of a page or database is named: its title, its id, and
 	 * an extension. A database's CSV may end in `_all` too, for the file
 	 * with every row rather than its view's.

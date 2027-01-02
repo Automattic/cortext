@@ -330,6 +330,18 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 		$this->assertCount( 4, $upload['summary']['pages'] );
 	}
 
+	public function test_an_export_with_very_many_entries_is_unpacked(): void {
+		$path = $this->archive( $this->handbook() );
+		$zip  = new ZipArchive();
+		$zip->open( $path );
+		for ( $i = 0; $i <= 100000; $i++ ) {
+			$zip->addEmptyDir( 'Handbook/' . $i );
+		}
+		$zip->close();
+
+		$this->assertCount( 4, $this->upload( $path )['summary']['pages'] );
+	}
+
 	public function test_entries_that_would_land_outside_the_export_are_left_out(): void {
 		$files                       = $this->handbook();
 		$files['../../outside.html'] = '<p>Nope</p>';
