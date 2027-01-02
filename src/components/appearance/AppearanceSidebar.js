@@ -404,6 +404,7 @@ export default function AppearanceSidebar( { onBack, isLeaving } ) {
 				palette.label
 			),
 			{
+				id: 'cortext-palette-deleted',
 				type: 'snackbar',
 				actions: [
 					{
