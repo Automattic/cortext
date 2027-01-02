@@ -1,11 +1,5 @@
-import { __, _n, sprintf } from '@wordpress/i18n';
-import {
-	Button,
-	Icon,
-	Popover,
-	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
-	__experimentalConfirmDialog as ConfirmDialog,
-} from '@wordpress/components';
+import { __, sprintf } from '@wordpress/i18n';
+import { Button, Icon, Popover } from '@wordpress/components';
 import { Menu } from '@wordpress/ui';
 import {
 	useCallback,
@@ -28,16 +22,14 @@ import {
 } from '@wordpress/icons';
 
 import ChangeFieldTypePopover from './ChangeFieldTypePopover';
+import DeleteFieldDialog from './DeleteFieldDialog';
 import EditOptionsPopover from './EditOptionsPopover';
 import EditRollupPopover from './EditRollupPopover';
 import FieldFormatPopover from './FieldFormatPopover';
 import FormulaConfig from './FormulaConfig';
 import FieldSettingsPopover from './FieldSettingsPopover';
 import RenameFieldInline from './RenameFieldInline';
-import {
-	useCollectionFieldsContext,
-	useMappedField,
-} from '../CollectionFieldsContext';
+import { useMappedField } from '../CollectionFieldsContext';
 import { useIsSchemaFrozen } from '../collectionFieldsContextObject';
 import Infotip from '../Infotip';
 import {
@@ -99,7 +91,6 @@ export default function FieldActionsMenu( {
 	const duplicate = useDuplicateField( collectionId );
 	const remove = useDeleteField( collectionId );
 	const updateFormula = useUpdateFormulaExpression( collectionId );
-	const { fields } = useCollectionFieldsContext();
 	const isSchemaFrozen = useIsSchemaFrozen();
 	// Title and the built-in properties have no record to rename or delete,
 	// so their menu only has view actions.
@@ -137,43 +128,6 @@ export default function FieldActionsMenu( {
 		[ supportsOptions, activeField ]
 	);
 	const [ formulaError, setFormulaError ] = useState( '' );
-	const dependentRollups = useMemo( () => {
-		const fieldList = Array.isArray( fields ) ? fields : [];
-		return fieldList.filter(
-			( candidate ) =>
-				candidate.cortextType === 'rollup' &&
-				( candidate.rollupRelationFieldId === recordId ||
-					candidate.rollupTargetFieldId === recordId )
-		);
-	}, [ fields, recordId ] );
-	const dependentFormulas = useMemo( () => {
-		const fieldList = Array.isArray( fields ) ? fields : [];
-		const deletedIds = new Set( [ Number( recordId ) ] );
-		const dependents = [];
-		let found = true;
-		while ( found ) {
-			found = false;
-			for ( const candidate of fieldList ) {
-				const candidateId = Number( candidate.recordId );
-				if (
-					! candidateId ||
-					deletedIds.has( candidateId ) ||
-					candidate.cortextType !== 'formula'
-				) {
-					continue;
-				}
-				const deps = Array.isArray( candidate.formulaDepFieldIds )
-					? candidate.formulaDepFieldIds.map( Number )
-					: [];
-				if ( deps.some( ( depId ) => deletedIds.has( depId ) ) ) {
-					dependents.push( candidate );
-					deletedIds.add( candidateId );
-					found = true;
-				}
-			}
-		}
-		return dependents;
-	}, [ fields, recordId ] );
 
 	const cancelClose = useCallback( () => {
 		if ( closeTimerRef.current ) {
@@ -316,12 +270,9 @@ export default function FieldActionsMenu( {
 	}, [ duplicate, onRowsChanged, recordId ] );
 
 	const onConfirmDelete = useCallback( async () => {
-		try {
-			await remove.run( recordId );
-			onRowsChanged?.();
-		} finally {
-			setConfirmDelete( false );
-		}
+		await remove.run( recordId );
+		onRowsChanged?.();
+		setConfirmDelete( false );
 	}, [ remove, onRowsChanged, recordId ] );
 
 	const menuContext = {
@@ -582,52 +533,12 @@ export default function FieldActionsMenu( {
 				/>
 			) : null }
 			{ confirmDelete ? (
-				<ConfirmDialog
+				<DeleteFieldDialog
+					recordId={ recordId }
+					collectionId={ collectionId }
 					onConfirm={ onConfirmDelete }
 					onCancel={ () => setConfirmDelete( false ) }
-					confirmButtonText={ __( 'Delete', 'cortext' ) }
-				>
-					<p>
-						{ __(
-							'Delete this property? Existing values for this property will be removed from every document.',
-							'cortext'
-						) }
-					</p>
-					{ dependentRollups.length > 0 ? (
-						<p>
-							{ sprintf(
-								/* translators: %d: number of dependent rollup properties */
-								_n(
-									'This also deletes %d rollup that uses it:',
-									'This also deletes %d rollups that use it:',
-									dependentRollups.length,
-									'cortext'
-								),
-								dependentRollups.length
-							) }{ ' ' }
-							{ dependentRollups
-								.map( ( candidate ) => candidate.label )
-								.join( ', ' ) }
-						</p>
-					) : null }
-					{ dependentFormulas.length > 0 ? (
-						<p>
-							{ sprintf(
-								/* translators: %d: number of dependent formula properties */
-								_n(
-									'This also deletes %d formula that uses it:',
-									'This also deletes %d formulas that use it:',
-									dependentFormulas.length,
-									'cortext'
-								),
-								dependentFormulas.length
-							) }{ ' ' }
-							{ dependentFormulas
-								.map( ( candidate ) => candidate.label )
-								.join( ', ' ) }
-						</p>
-					) : null }
-				</ConfirmDialog>
+				/>
 			) : null }
 			{ isEditingOptions && supportsOptions ? (
 				<Popover

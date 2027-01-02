@@ -66,7 +66,7 @@ Each command has its options in `wp help cortext <command>`.
 The app talks to WordPress through `/wp/v2/crtxt_documents` for documents and through its own `cortext/v1` namespace for the rest. Both are internal for now: their shapes follow what the app needs, so don't build on them yet. As a map, `cortext/v1` covers:
 
 - Documents: `/documents` and its actions (archive, unarchive, freeze and unfreeze for Lock, restore, duplicate, reorder, traits, kind of, backlinks, and the editing lock), plus `/rows` for a collection's documents and `/traits`.
-- Properties: `/collections/<id>/fields` and `/fields/<id>/…` for options, formulas, rollups and type changes.
+- Properties: `/collections/<id>/fields` and `/fields/<id>/…` for options, formulas, rollups, type changes and what else goes when one is deleted.
 - Per-user state: `/favorites`, `/recents`, `/workspace-home`, `/sidebar-tree-preferences`, `/tour`.
 - People: `/people`, for Person properties and mentions.
 - Graph: `/graph`, the links between documents for the Graph view, and `/graph/<id>/properties`, the few properties a document's card shows.

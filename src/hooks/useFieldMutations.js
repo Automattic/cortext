@@ -335,6 +335,17 @@ export function useOptionUsage() {
 	return { run };
 }
 
+// The other properties that deleting one deletes too. Those in a collection the
+// person can't read come with their type only.
+export function useFieldDependents() {
+	const run = useCallback(
+		( recordId ) =>
+			apiFetch( { path: `/cortext/v1/fields/${ recordId }/dependents` } ),
+		[]
+	);
+	return { run };
+}
+
 // Changes the field type on the server, then refreshes the field record and
 // list so the column gets the right renderer and editor.
 export function useChangeFieldType( collectionId ) {
@@ -382,11 +393,9 @@ export function useDeleteField( collectionId ) {
 					'postType',
 					'crtxt_field',
 					recordId,
-					{ force: true }
+					{ force: true },
+					{ throwOnError: true }
 				);
-				if ( ! result ) {
-					throw new Error( 'cortext_delete_failed' );
-				}
 				// The server `before_delete_post` hook removed the field's
 				// string ID from the collection's `meta.cortext_fields`; refetch the
 				// collection so the local view reflects that.

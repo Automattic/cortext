@@ -432,6 +432,24 @@ final class FieldsController {
 				),
 			)
 		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/fields/(?P<field_id>\d+)/dependents',
+			array(
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( $this, 'dependents' ),
+					'permission_callback' => array( $this, 'can_edit_field' ),
+					'args'                => array(
+						'field_id' => array(
+							'type'     => 'integer',
+							'required' => true,
+						),
+					),
+				),
+			)
+		);
 	}
 
 	public function can_edit_collection( WP_REST_Request $request ): bool|WP_Error {
@@ -978,6 +996,38 @@ final class FieldsController {
 			),
 			200
 		);
+	}
+
+	/**
+	 * Lists the other fields that deleting a field deletes too. One in a
+	 * collection the current user can't read only gives its type.
+	 *
+	 * @param WP_REST_Request $request Request carrying `field_id`.
+	 */
+	public function dependents( WP_REST_Request $request ): WP_REST_Response {
+		$field_id   = (int) $request->get_param( 'field_id' );
+		$dependents = array();
+
+		foreach ( ( new Field() )->deletion_cascade_ids( $field_id ) as $dependent_id ) {
+			if ( $dependent_id === $field_id ) {
+				continue;
+			}
+			$collection_id = $this->collection_id_for_field( $dependent_id );
+			$dependent     = array( 'type' => (string) get_post_meta( $dependent_id, 'type', true ) );
+			if ( Relations::can_read_collection( $collection_id ) ) {
+				$dependent += array(
+					'id'         => $dependent_id,
+					'title'      => get_post_field( 'post_title', $dependent_id, 'raw' ),
+					'collection' => array(
+						'id'    => $collection_id,
+						'title' => get_post_field( 'post_title', $collection_id, 'raw' ),
+					),
+				);
+			}
+			$dependents[] = $dependent;
+		}
+
+		return new WP_REST_Response( $dependents, 200 );
 	}
 
 	/**
