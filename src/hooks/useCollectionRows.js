@@ -6,6 +6,7 @@ import { sanitizeCalculations } from '../components/tableCalculations';
 import { filesFieldIdFromPreview } from '../components/fields/filesPreviewIds';
 import { useCollectionRowsInvalidation } from './rowInvalidation';
 import { fetchRemainingRows } from './fetchRemainingRows';
+import { hasUsableFilterValue } from '../utils/filterConditions';
 import { sortFromList, sortList } from '../utils/viewSorts';
 
 // tech-debt.md#td-rows-not-in-core-data: collection views read rows from
@@ -75,27 +76,6 @@ function viewForServer( view ) {
 
 function filterInfo( filter, fieldInfo ) {
 	return filter?.field ? fieldInfo.get( filter.field ) : undefined;
-}
-
-// Whether a filter has all it needs to leave rows out. One just added, or
-// cleared, has no value yet.
-export function hasUsableFilterValue( filter ) {
-	const operator = filter?.operator;
-	if (
-		operator === 'isEmpty' ||
-		operator === 'isNotEmpty' ||
-		operator === 'isChecked' ||
-		operator === 'isUnchecked'
-	) {
-		return true;
-	}
-	if ( operator === 'between' ) {
-		return Array.isArray( filter.value ) && filter.value.length === 2;
-	}
-	if ( operator === 'isAny' || operator === 'isNone' ) {
-		return Array.isArray( filter.value ) && filter.value.length > 0;
-	}
-	return filter?.value !== undefined && ! Array.isArray( filter.value );
 }
 
 function booleanFilterValue( value ) {
@@ -169,19 +149,19 @@ function leafFilterResult( filter, fieldInfo ) {
 		! Array.isArray( info.operators ) ||
 		! info.operators.includes( filter.operator )
 	) {
-		return { node: null, hasUnsupported: true, alwaysTrue: false };
+		return { node: null, hasUnsupported: true };
 	}
 
 	if ( ! hasUsableFilterValue( filter ) ) {
-		return { node: null, hasUnsupported: false, alwaysTrue: true };
+		return { node: null, hasUnsupported: false };
 	}
 
-	return { node: filter, hasUnsupported: false, alwaysTrue: false };
+	return { node: filter, hasUnsupported: false };
 }
 
 function serverFilterNode( filter, fieldInfo ) {
 	if ( ! filter || typeof filter !== 'object' ) {
-		return { node: null, hasUnsupported: true, alwaysTrue: false };
+		return { node: null, hasUnsupported: true };
 	}
 
 	const isGroup = Boolean( filter.relation || filter.filters );
@@ -192,15 +172,14 @@ function serverFilterNode( filter, fieldInfo ) {
 
 	const relation = String( filter.relation ?? 'AND' ).toUpperCase();
 	if ( relation !== 'AND' && relation !== 'OR' ) {
-		return { node: null, hasUnsupported: true, alwaysTrue: false };
+		return { node: null, hasUnsupported: true };
 	}
 	if ( ! Array.isArray( filter.filters ) || filter.filters.length === 0 ) {
-		return { node: null, hasUnsupported: true, alwaysTrue: false };
+		return { node: null, hasUnsupported: true };
 	}
 
 	const children = [];
 	let hasUnsupported = false;
-	let hasAlwaysTrue = false;
 	for ( const child of filter.filters ) {
 		const result = serverFilterNode( child, fieldInfo );
 		if ( result.node ) {
@@ -209,26 +188,20 @@ function serverFilterNode( filter, fieldInfo ) {
 		if ( result.hasUnsupported ) {
 			hasUnsupported = true;
 		}
-		if ( result.alwaysTrue ) {
-			hasAlwaysTrue = true;
-		}
 	}
 
 	// DataViews' final client pass only understands flat leaf filters.
 	// Forward grouped filters only when the whole tree can run server-side.
 	if ( hasUnsupported ) {
-		return { node: null, hasUnsupported: true, alwaysTrue: false };
+		return { node: null, hasUnsupported: true };
 	}
-	if ( relation === 'OR' && hasAlwaysTrue ) {
-		return { node: null, hasUnsupported: false, alwaysTrue: true };
-	}
+	// Conditions without a value yet don't count, in either kind of group.
 	if ( children.length === 0 ) {
-		return { node: null, hasUnsupported: false, alwaysTrue: true };
+		return { node: null, hasUnsupported: false };
 	}
 	return {
 		node: { relation, filters: children },
 		hasUnsupported: false,
-		alwaysTrue: false,
 	};
 }
 
@@ -278,13 +251,17 @@ function addFilterArgs( args, prefix, filter ) {
 	addValueArgs( args, prefix, filter.value );
 }
 
-function buildClientQueryArgs( collectionId ) {
-	return {
+function buildClientQueryArgs( collectionId, filters ) {
+	const args = {
 		trait: collectionId,
 		context: 'edit',
 		page: 1,
 		per_page: CLIENT_PER_PAGE,
 	};
+	filters.forEach( ( filter, i ) => {
+		addFilterArgs( args, `filters[${ i }]`, filter );
+	} );
+	return args;
 }
 
 export function buildQueryArgs( collectionId, view, fields = [] ) {
@@ -485,12 +462,20 @@ export function buildQueryPlan(
 	if ( ! canUseServer ) {
 		return {
 			mode: 'client',
-			args: { ...buildClientQueryArgs( collectionId ), ...level },
+			isFilteredByServer: ! filterResult.hasUnsupported,
+			args: {
+				...buildClientQueryArgs(
+					collectionId,
+					filterResult.hasUnsupported ? [] : filterResult.filters
+				),
+				...level,
+			},
 		};
 	}
 
 	return {
 		mode: 'server',
+		isFilteredByServer: true,
 		args: {
 			...buildServerQueryArgs(
 				collectionId,
@@ -801,6 +786,7 @@ export default function useCollectionRows(
 		mutateRows,
 		patchRow,
 		queryMode: queryPlan?.mode ?? 'client',
+		isFilteredByServer: queryPlan?.isFilteredByServer ?? false,
 		queryArgs: queryPlan?.args ?? null,
 	};
 }

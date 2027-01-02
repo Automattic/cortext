@@ -31,7 +31,7 @@ import draggedCardBoxes, { DRAGGED_CARD_MEASURING } from '../draggedCardBoxes';
 import ignoreReleaseClick from '../ignoreReleaseClick';
 import PageKeyboardSensor from '../PageKeyboardSensor';
 import { DROP_MOVE_DURATION, DROP_RETURN_DURATION } from '../dropLanding';
-import { hasUsableFilterValue } from '../../hooks/useCollectionRows';
+import { hasUsableFilterValue } from '../../utils/filterConditions';
 import useCardSlide from '../../hooks/useCardSlide';
 import useDropLanding from '../../hooks/useDropLanding';
 import { valueMatchesFilters } from '../groupedFilters';

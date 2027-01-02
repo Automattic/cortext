@@ -35,18 +35,33 @@ final class RowsMetaQuery extends WP_Meta_Query {
 	private const STARTS_BEFORE = 'STARTS_BEFORE';
 
 	/**
-	 * Under an OR, a branch that needs no join, such as "is empty", can match
-	 * a document that has no row for the other branches' joins. Core makes
-	 * every join LEFT only when one already is, so do it for any OR too.
+	 * Whether the query has an OR. Joins on the post ID alone would then give
+	 * every document a row per combination of its meta, so each condition
+	 * reads its meta in a subquery instead.
+	 *
+	 * @var bool
+	 */
+	private bool $has_or = false;
+
+	/**
+	 * SQL for the whole query.
 	 *
 	 * @return array{join:string,where:string}
 	 */
 	protected function get_sql_clauses() {
-		$sql = parent::get_sql_clauses();
-		if ( self::has_or( $this->queries ) ) {
-			$sql['join'] = str_replace( 'INNER JOIN', 'LEFT JOIN', $sql['join'] );
-		}
-		return $sql;
+		$this->has_or = self::has_or( $this->queries );
+		return parent::get_sql_clauses();
+	}
+
+	/**
+	 * A condition in its own subquery can't read a join another one made.
+	 *
+	 * @param array $clause       Query clause.
+	 * @param array $parent_query Parent query of the clause.
+	 * @return string|false
+	 */
+	protected function find_compatible_table_alias( $clause, $parent_query ) {
+		return $this->has_or ? false : parent::find_compatible_table_alias( $clause, $parent_query );
 	}
 
 	private static function has_or( array $query ): bool {
@@ -150,6 +165,29 @@ final class RowsMetaQuery extends WP_Meta_Query {
 	 * @return array{join:string[],where:string[]}
 	 */
 	public function get_sql_for_clause( &$clause, $parent_query, $clause_key = '' ) {
+		$sql = $this->joined_sql_for_clause( $clause, $parent_query, $clause_key );
+		if ( ! $this->has_or || count( $sql['join'] ) === 0 ) {
+			return $sql;
+		}
+
+		$alias = (string) end( $this->table_aliases );
+		$from  = $alias === $this->meta_table ? $alias : "{$this->meta_table} AS {$alias}";
+		$where = implode( ' AND ', $sql['where'] );
+		return array(
+			'join'  => array(),
+			'where' => array( "EXISTS (SELECT 1 FROM {$from} WHERE {$alias}.{$this->meta_id_column} = {$this->primary_table}.{$this->primary_id_column} AND {$where})" ),
+		);
+	}
+
+	/**
+	 * SQL for one first-order clause that joins the meta it reads.
+	 *
+	 * @param array      $clause       Query clause passed by reference.
+	 * @param array      $parent_query Parent query array.
+	 * @param string|int $clause_key Clause key.
+	 * @return array{join:string[],where:string[]}
+	 */
+	private function joined_sql_for_clause( array &$clause, array $parent_query, string|int $clause_key ): array {
 		$compare = strtoupper( trim( (string) ( $clause['compare'] ?? ( isset( $clause['value'] ) && is_array( $clause['value'] ) ? 'IN' : '=' ) ) ) );
 		$key     = (string) ( $clause['key'] ?? '' );
 

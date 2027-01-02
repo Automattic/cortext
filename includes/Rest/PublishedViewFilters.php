@@ -86,7 +86,7 @@ final class PublishedViewFilters {
 	}
 
 	/**
-	 * A filter or group as the server takes it, or null when every row passes.
+	 * A filter or group as the server takes it, or null when it asks nothing.
 	 *
 	 * @param mixed $node Saved filter or group.
 	 */
@@ -103,12 +103,7 @@ final class PublishedViewFilters {
 
 		$children = array_map( array( $this, 'node' ), array_values( $node['filters'] ) );
 		$kept     = array_values( array_filter( $children, static fn( $child ): bool => null !== $child ) );
-		// In an OR group, one filter every row passes is enough.
-		$is_or = 'OR' === strtoupper( (string) ( $node['relation'] ?? 'AND' ) );
-		if ( count( $kept ) === 0 || ( $is_or && count( $kept ) < count( $children ) ) ) {
-			return null;
-		}
-		return array( 'filters' => $kept ) + $node;
+		return count( $kept ) === 0 ? null : array( 'filters' => $kept ) + $node;
 	}
 
 	private function leaf( array $filter ): ?array {
@@ -172,7 +167,7 @@ final class PublishedViewFilters {
 			return count( $filter['value'] ) === 0 ? null : $filter;
 		}
 		if ( 'between' === $operator ) {
-			if ( ! is_array( $value ) || count( $value ) !== 2 ) {
+			if ( ! is_array( $value ) || count( $value ) !== 2 || in_array( null, $value, true ) ) {
 				return null;
 			}
 			if ( 'number' !== $type ) {

@@ -85,8 +85,7 @@ final class Test_Rest_Rows_Meta_Query extends BaseTestCase {
 		$this->assertStringContainsString( 'post_title LIKE', $sql['where'] );
 		$this->assertStringContainsString( ' OR ', $sql['where'] );
 		// A title match must not need a meta row.
-		$this->assertStringContainsString( 'LEFT JOIN', $sql['join'] );
-		$this->assertStringNotContainsString( 'INNER JOIN', $sql['join'] );
+		$this->assertSame( '', trim( $sql['join'] ) );
 	}
 
 	/**
