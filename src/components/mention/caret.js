@@ -48,15 +48,16 @@ export function moveCaretOutOfNonEditable( ownerDocument ) {
 }
 
 export function retainCaretOutsideNonEditable( ownerDocument ) {
-	function onSelectionChange() {
+	function moveCaret() {
 		moveCaretOutOfNonEditable( ownerDocument );
 	}
 
-	ownerDocument.addEventListener( 'selectionchange', onSelectionChange );
+	ownerDocument.addEventListener( 'selectionchange', moveCaret );
+	// `selectionchange` comes a moment after the caret moves, and a key
+	// pressed before it would be lost.
+	ownerDocument.addEventListener( 'keydown', moveCaret, true );
 	return () => {
-		ownerDocument.removeEventListener(
-			'selectionchange',
-			onSelectionChange
-		);
+		ownerDocument.removeEventListener( 'selectionchange', moveCaret );
+		ownerDocument.removeEventListener( 'keydown', moveCaret, true );
 	};
 }
