@@ -1,0 +1,300 @@
+# Your own Cortext, with WordPress, its database and https.
+# The guide: https://github.com/Automattic/cortext/blob/main/docs/self-hosting.md
+#
+# To try it on your computer, run `docker compose up -d` and open
+# http://localhost:8080. To put it online, save these three lines, with your
+# domain and email, in a file called .env next to this one:
+#
+#   DOMAIN=cortext.example.com
+#   EMAIL=you@example.com
+#   COMPOSE_PROFILES=https
+#
+# Optional settings for the same file, with their defaults:
+#
+#   PORT=8080         Port on this machine, without https.
+#   UPLOAD_SIZE=256M  Largest file you can upload.
+#   MEMORY=256M       Most memory one request can use. Raise it for big imports.
+
+name: cortext
+
+services:
+    # Installs WordPress and Cortext, runs scheduled tasks every minute, and has
+    # the backup, restore and new-password commands.
+    cortext:
+        image: wordpress:cli-php8.4
+        # The user that owns the files in the WordPress image, instead of root.
+        user: '33:33'
+        entrypoint: sh /etc/cortext/bin/start
+        init: true
+        restart: unless-stopped
+        depends_on:
+            database:
+                condition: service_healthy
+        environment:
+            CORTEXT_URL: &url '${DOMAIN:+https://}${DOMAIN:-http://localhost:${PORT:-8080}}'
+            CORTEXT_EMAIL: '${EMAIL:-admin@example.com}'
+            WP_CLI_CONFIG_PATH: /etc/cortext/wp-cli.yml
+            HOME: /tmp
+            # Where the start script puts the commands.
+            PATH: /tmp/bin:/usr/local/bin:/usr/bin:/bin
+        volumes: &site
+            - files:/var/www/html
+            - secrets:/secrets:ro
+        configs:
+            - { source: start, target: /etc/cortext/bin/start }
+            - { source: prepare, target: /etc/cortext/bin/prepare }
+            - { source: new-password, target: /etc/cortext/bin/new-password }
+            - { source: backup, target: /etc/cortext/bin/backup }
+            - { source: restore, target: /etc/cortext/bin/restore }
+            - { source: wp-config, target: /etc/cortext/wp-config.php }
+            - { source: wp-cli, target: /etc/cortext/wp-cli.yml }
+            - { source: front-page, target: /etc/cortext/front-page.php }
+            - { source: php, target: /usr/local/etc/php/conf.d/cortext.ini }
+        healthcheck:
+            test: test -e /tmp/ready
+            interval: 2s
+            start_period: 15m
+
+    # Starts once WordPress is installed, so nobody else can finish the setup.
+    wordpress:
+        image: wordpress:php8.4-apache
+        user: '33:33'
+        restart: unless-stopped
+        depends_on:
+            cortext:
+                condition: service_healthy
+        environment:
+            CORTEXT_URL: *url
+        ports:
+            - '127.0.0.1:${PORT:-8080}:80'
+        volumes: *site
+        configs:
+            - { source: php, target: /usr/local/etc/php/conf.d/cortext.ini }
+            - { source: apache, target: /etc/apache2/conf-enabled/cortext.conf }
+
+    database:
+        image: mariadb:12.3
+        restart: unless-stopped
+        # Makes the password on the first start.
+        entrypoint:
+            - sh
+            - -c
+            - |
+                [ -s /secrets/database ] || tr -dc A-Za-z0-9 < /dev/urandom | head -c 40 > /secrets/database
+                exec docker-entrypoint.sh mariadbd
+        environment:
+            MARIADB_DATABASE: cortext
+            MARIADB_USER: cortext
+            MARIADB_PASSWORD_FILE: /secrets/database
+            MARIADB_RANDOM_ROOT_PASSWORD: 1
+            MARIADB_ROOT_HOST: localhost
+            MARIADB_AUTO_UPGRADE: 1
+        volumes:
+            - database:/var/lib/mysql
+            - secrets:/secrets
+        healthcheck:
+            test: healthcheck.sh --connect --innodb_initialized
+            interval: 2s
+            start_period: 15m
+
+    # Gets and renews the certificate. Leave `https` out of COMPOSE_PROFILES if
+    # the server already has a proxy, and point that one to 127.0.0.1:8080.
+    https:
+        image: caddy:2
+        profiles: [https]
+        restart: unless-stopped
+        depends_on:
+            - wordpress
+        command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to wordpress:80
+        ports:
+            - '80:80'
+            - '443:443'
+            - '443:443/udp'
+        volumes:
+            - certificates:/data
+        networks:
+            default:
+                # WordPress reaches itself here even if the router doesn't let it.
+                aliases: ['${DOMAIN:-https}']
+
+volumes:
+    files:
+    database:
+    secrets:
+    certificates:
+
+# In these files, $$ stands for a single dollar sign.
+configs:
+    start:
+        content: |
+            #!/bin/sh
+            set -eu
+            rm -f /tmp/ready
+            mkdir -p /tmp/bin
+            cp -f /etc/cortext/bin/* /tmp/bin
+            chmod 755 /tmp/bin/*
+            prepare
+            touch /tmp/ready
+            while sleep 60; do
+                flock -n /tmp/lock wp cron event run --due-now --quiet || true
+            done
+
+    # Installs what's missing. Safe to run on every start.
+    prepare:
+        content: |
+            #!/bin/sh
+            set -eu
+            cd /var/www/html
+
+            # wp-load.php is missing if a restore was cut off.
+            if [ ! -e wp-config.php ] || [ ! -e wp-load.php ]; then
+                echo 'Downloading WordPress...'
+                wp core download --force
+            fi
+            if [ ! -e wp-config.php ]; then
+                wp config create --dbname=cortext --dbuser=cortext --dbhost=database \
+                    --dbpass=unused --skip-check --extra-php < /etc/cortext/wp-config.php
+                wp config set DB_PASSWORD "file_get_contents( '/secrets/database' )" --raw
+                chmod 600 wp-config.php
+            fi
+
+            until wp db query 'SELECT 1' > /dev/null 2>&1; do
+                echo 'Waiting for the database...'
+                sleep 2
+            done
+
+            if ! wp option get cortext_self_hosted > /dev/null 2>&1; then
+                echo 'Installing WordPress and Cortext...'
+                wp core install --url="$$CORTEXT_URL" --title=Cortext --admin_user=admin \
+                    --admin_email="$$CORTEXT_EMAIL" --skip-email > /dev/null
+                # Keep search engines out, and remove the sample post and page.
+                wp option update blog_public 0
+                wp post delete 1 2 --force || true
+                wp rewrite structure '/%postname%/' --hard
+                wp plugin install cortext --activate
+                wp option add cortext_self_hosted 1
+            fi
+
+            mkdir -p wp-content/mu-plugins
+            cp /etc/cortext/front-page.php wp-content/mu-plugins/cortext-front-page.php
+
+            # DOMAIN or PORT changed, or this is a backup of another address.
+            address=$$(wp option get home)
+            if [ "$$address" != "$$CORTEXT_URL" ]; then
+                echo "Changing the address from $$address to $$CORTEXT_URL..."
+                wp search-replace "$$address" "$$CORTEXT_URL" --all-tables-with-prefix \
+                    --skip-columns=guid --report-changed-only
+            fi
+
+    new-password:
+        content: |
+            #!/bin/sh
+            set -eu
+            until [ -e /tmp/ready ]; do sleep 1; done
+            user=$${1:-admin}
+            password=$$(wp user reset-password "$$user" --skip-email --porcelain)
+            echo "Address:  $$CORTEXT_URL"
+            echo "User:     $$user"
+            echo "Password: $$password"
+            echo 'Save it now: it is not shown again.'
+
+    backup:
+        content: |
+            #!/bin/sh
+            set -eu
+            if [ -t 1 ]; then
+                echo 'Save it to a file: docker compose exec -T cortext backup > backup.tar.gz' >&2
+                exit 1
+            fi
+            exec 9> /tmp/lock
+            flock 9
+            folder=$$(mktemp -d)
+            trap 'rm -rf "$$folder"' EXIT
+            wp db export "$$folder/database.sql" --single-transaction --quiet >&2
+            tar -cz -C "$$folder" database.sql -C /var/www html
+            echo 'Backup finished.' >&2
+
+    restore:
+        content: |
+            #!/bin/sh
+            set -eu
+            if [ -t 0 ]; then
+                echo 'Give it a backup: docker compose exec -T cortext restore < backup.tar.gz' >&2
+                exit 1
+            fi
+            until [ -e /tmp/ready ]; do sleep 1; done
+            exec 9> /tmp/lock
+            flock 9
+            folder=$$(mktemp -d)
+            trap 'rm -rf "$$folder"' EXIT
+
+            # A damaged file stops here, before anything is replaced.
+            tar -xz -C "$$folder"
+            if [ ! -s "$$folder/database.sql" ] || [ ! -s "$$folder/html/wp-config.php" ]; then
+                echo 'This is not a Cortext backup. Nothing has changed.' >&2
+                exit 1
+            fi
+
+            cd /var/www/html
+            [ -e wp-load.php ] || wp core download --force
+            echo '<?php $$upgrading = time();' > .maintenance
+            wp db reset --yes --quiet
+            wp db import "$$folder/database.sql" --quiet
+            # Without wp-config.php, WordPress would offer to set itself up again.
+            mv "$$folder/html/wp-config.php" wp-config.php
+            find . -mindepth 1 -maxdepth 1 ! -name wp-config.php ! -name .maintenance -exec rm -rf {} +
+            cp -a "$$folder/html/." .
+            prepare
+            rm -f .maintenance
+            echo 'Backup restored.'
+
+    wp-config:
+        content: |
+            // The https service, or another proxy, receives the secure connection.
+            if ( str_starts_with( (string) getenv( 'CORTEXT_URL' ), 'https://' ) ) {
+                $$_SERVER['HTTPS'] = 'on';
+            }
+            define( 'DISABLE_WP_CRON', true );
+            define( 'DISALLOW_FILE_EDIT', true );
+
+    # Lets WP-CLI write the .htaccess file.
+    wp-cli:
+        content: |
+            apache_modules: [mod_rewrite]
+
+    # Opens Cortext at the address of the site, unless a page was chosen as the
+    # homepage in Settings > Reading.
+    front-page:
+        content: |
+            <?php
+            /**
+             * Plugin Name: Open Cortext at the address of the site
+             */
+            add_action(
+                'template_redirect',
+                static function () {
+                    if ( is_front_page() && is_home() ) {
+                        nocache_headers();
+                        wp_safe_redirect( admin_url( 'admin.php?page=cortext' ) );
+                        exit;
+                    }
+                }
+            );
+
+    php:
+        content: |
+            memory_limit = ${MEMORY:-256M}
+            upload_max_filesize = ${UPLOAD_SIZE:-256M}
+            post_max_size = ${UPLOAD_SIZE:-256M}
+            max_execution_time = 300
+
+    # Few processes, so a small server doesn't run out of memory. Sites on
+    # localhost share their cookies, which can outgrow the usual 8 KB limit.
+    apache:
+        content: |
+            StartServers 2
+            MinSpareServers 1
+            MaxSpareServers 4
+            MaxRequestWorkers 12
+            KeepAliveTimeout 2
+            LimitRequestFieldSize 65536
