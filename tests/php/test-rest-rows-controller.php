@@ -3730,7 +3730,7 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 			'cortext_field_values_index_state',
 			array(
 				'status' => FieldValueIndex::STATUS_READY,
-				'schema' => 4,
+				'schema' => FieldValueIndex::SCHEMA_VERSION,
 			)
 		);
 		$table_cache->setValue( null, array( ( new FieldValueIndex() )->table_name() => true ) );

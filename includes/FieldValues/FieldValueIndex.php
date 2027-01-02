@@ -31,7 +31,9 @@ final class FieldValueIndex {
 	public const STATUS_STALE       = 'stale';
 	public const STATUS_DISABLED    = 'disabled';
 
-	private const SCHEMA_VERSION    = 4;
+	/** Version of the table and its contents. Raising it rebuilds the index once. */
+	public const SCHEMA_VERSION = 5;
+
 	private const ENABLED_OPTION    = 'cortext_field_values_index_enabled';
 	private const AUTO_REBUILD_HOOK = 'cortext_field_values_auto_rebuild';
 	private const AUTO_REBUILD_LOCK = 'cortext_field_values_auto_rebuild_lock';
@@ -463,13 +465,18 @@ final class FieldValueIndex {
 			);
 
 			$row_ids = array_map( 'intval', $query->posts );
+			_prime_post_caches( $row_ids, false, true );
+
+			$rows = array();
 			foreach ( $row_ids as $row_id ) {
 				++$indexed_rows;
 				foreach ( $field_ids as $field_id ) {
-					$value_rows += $this->index_row_field( $row_id, $field_id, $collection_id, false );
+					array_push( $rows, ...$this->index_rows_for_row_field( $row_id, $field_id, $collection_id ) );
 				}
 			}
+			$value_rows += $this->replace_rows( $rows );
 
+			$this->forget_loaded_documents();
 			++$page;
 		} while ( $page <= (int) $query->max_num_pages );
 
@@ -498,7 +505,10 @@ final class FieldValueIndex {
 		}
 
 		$field_ids = array_values( array_filter( array_map( 'intval', get_post_meta( $collection_id, 'cortext_fields', false ) ) ) );
-		$expected  = array();
+		$expected  = 0;
+		$actual    = 0;
+		$missing   = 0;
+		$extra     = 0;
 		$page      = 1;
 
 		do {
@@ -521,36 +531,46 @@ final class FieldValueIndex {
 				)
 			);
 
-			foreach ( array_map( 'intval', $query->posts ) as $row_id ) {
+			$row_ids = array_map( 'intval', $query->posts );
+			_prime_post_caches( $row_ids, false, true );
+			$page_expected = array();
+			foreach ( $row_ids as $row_id ) {
 				foreach ( $field_ids as $field_id ) {
 					foreach ( $this->index_rows_for_row_field( $row_id, $field_id, $collection_id ) as $row ) {
-						$expected[ $this->signature( $row ) ] = true;
+						$page_expected[ $this->signature( $row ) ] = true;
 					}
 				}
 			}
+			$page_actual = array();
+			foreach ( $this->indexed_rows( $collection_id, $row_ids ) as $row ) {
+				$page_actual[ $this->signature( $row ) ] = true;
+			}
 
+			$expected += count( $page_expected );
+			$actual   += count( $page_actual );
+			$missing  += count( array_diff_key( $page_expected, $page_actual ) );
+			$extra    += count( array_diff_key( $page_actual, $page_expected ) );
+
+			$this->forget_loaded_documents();
 			++$page;
 		} while ( $page <= (int) $query->max_num_pages );
 
-		$actual = array();
-		foreach ( $this->indexed_rows_for_collection( $collection_id ) as $row ) {
-			$actual[ $this->signature( $row ) ] = true;
-		}
-
-		$missing = array_diff_key( $expected, $actual );
-		$extra   = array_diff_key( $actual, $expected );
+		// The pages only cover documents in the collection, so any other entry
+		// belongs to a document that left it.
+		$total  = $this->count_indexed_rows( $collection_id );
+		$extra += max( 0, $total - $actual );
 
 		return array(
 			'collectionId' => $collection_id,
-			'expectedRows' => count( $expected ),
-			'actualRows'   => count( $actual ),
-			'missing'      => count( $missing ),
-			'extra'        => count( $extra ),
-			'passed'       => count( $missing ) === 0 && count( $extra ) === 0,
+			'expectedRows' => $expected,
+			'actualRows'   => $total,
+			'missing'      => $missing,
+			'extra'        => $extra,
+			'passed'       => 0 === $missing && 0 === $extra,
 		);
 	}
 
-	public function index_row_field( int $row_id, int $field_id, ?int $collection_id = null, bool $delete_existing = true ): int {
+	public function index_row_field( int $row_id, int $field_id, ?int $collection_id = null ): int {
 		if ( ! $this->can_write() ) {
 			return 0;
 		}
@@ -572,7 +592,6 @@ final class FieldValueIndex {
 				$field_id,
 				$owner_id,
 				$rows,
-				$delete_existing,
 				$this->field_can_have_multiple_values( $field_id )
 			);
 		}
@@ -630,21 +649,7 @@ final class FieldValueIndex {
 			return 0;
 		}
 
-		$columns = implode( ', ', array_keys( self::COLUMN_FORMATS ) );
-		$written = 0;
-		foreach ( array_chunk( $rows, self::PAGE_SIZE ) as $page ) {
-			$values = implode( ', ', array_map( array( $this, 'insert_values' ), $page ) );
-			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Each value is prepared in `insert_values`.
-			$inserted = $wpdb->query( "REPLACE INTO {$table} ({$columns}) VALUES {$values}" );
-			// phpcs:enable
-			if ( false === $inserted ) {
-				$this->mark_stale( __( 'Cortext could not write to the field-value index.', 'cortext' ) );
-				return $written;
-			}
-			$written += count( $page );
-		}
-
-		return $written;
+		return $this->replace_rows( $rows );
 	}
 
 	/**
@@ -672,6 +677,46 @@ final class FieldValueIndex {
 				wp_cache_delete_multiple( $page, 'posts' );
 				wp_cache_delete_multiple( $page, 'post_meta' );
 			}
+		}
+	}
+
+	/**
+	 * Writes index rows with one multi-row REPLACE per page. Stops at the first
+	 * page that fails and records the error.
+	 *
+	 * @param array<int,array<string,mixed>> $rows Index rows keyed by column.
+	 * @return int Index rows written.
+	 */
+	private function replace_rows( array $rows ): int {
+		global $wpdb;
+
+		$table   = $this->table_name();
+		$columns = implode( ', ', array_keys( self::COLUMN_FORMATS ) );
+		$written = 0;
+		foreach ( array_chunk( $rows, self::PAGE_SIZE ) as $page ) {
+			$values = implode( ', ', array_map( array( $this, 'insert_values' ), $page ) );
+			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Each value is prepared in `insert_values`.
+			$inserted = $wpdb->query( "REPLACE INTO {$table} ({$columns}) VALUES {$values}" );
+			// phpcs:enable
+			if ( false === $inserted ) {
+				$this->record_write_error( __( 'Cortext could not write to the field-value index.', 'cortext' ) );
+				return $written;
+			}
+			$written += count( $page );
+		}
+
+		return $written;
+	}
+
+	/**
+	 * Drops the documents a page loaded, so a pass over a large collection
+	 * doesn't hold them all in memory, and the next pass reads values edited in
+	 * the meantime. Only this request's copy goes; a persistent cache keeps its
+	 * own.
+	 */
+	private function forget_loaded_documents(): void {
+		if ( wp_cache_supports( 'flush_runtime' ) ) {
+			wp_cache_flush_runtime();
 		}
 	}
 
@@ -730,7 +775,6 @@ final class FieldValueIndex {
 				$field_id,
 				$owner_id,
 				$rows,
-				true,
 				$this->known_type_can_have_multiple_values( $field_id, $field_type )
 			);
 		}
@@ -743,12 +787,11 @@ final class FieldValueIndex {
 		int $field_id,
 		int $collection_id,
 		array $rows,
-		bool $delete_existing,
 		bool $can_have_multiple_values
 	): int {
 		global $wpdb;
 
-		if ( $delete_existing && ! $can_have_multiple_values ) {
+		if ( ! $can_have_multiple_values ) {
 			if ( count( $rows ) === 0 ) {
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Updates the derived index for one row field.
 				$wpdb->delete(
@@ -776,18 +819,16 @@ final class FieldValueIndex {
 			return 1;
 		}
 
-		if ( $delete_existing ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Updates the derived index for one row field.
-			$wpdb->delete(
-				$this->table_name(),
-				array(
-					'row_id'        => $row_id,
-					'collection_id' => $collection_id,
-					'field_id'      => $field_id,
-				),
-				array( '%d', '%d', '%d' )
-			);
-		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Updates the derived index for one row field.
+		$wpdb->delete(
+			$this->table_name(),
+			array(
+				'row_id'        => $row_id,
+				'collection_id' => $collection_id,
+				'field_id'      => $field_id,
+			),
+			array( '%d', '%d', '%d' )
+		);
 
 		$inserted = 0;
 		foreach ( $rows as $row ) {
@@ -1660,22 +1701,41 @@ final class FieldValueIndex {
 			|| ( 'relation' === $field_type && Relations::relation_is_multiple( $field_id ) );
 	}
 
-	private function indexed_rows_for_collection( int $collection_id ): array {
+	/**
+	 * Index entries some documents have in a collection.
+	 *
+	 * @param int   $collection_id Collection post id.
+	 * @param int[] $row_ids       Row document ids.
+	 */
+	private function indexed_rows( int $collection_id, array $row_ids ): array {
+		if ( count( $row_ids ) === 0 ) {
+			return array();
+		}
+
 		global $wpdb;
 
 		$table = $this->table_name();
+		$ids   = implode( ',', $row_ids );
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Verification compares the derived index with postmeta; the table name comes from this plugin.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Verification compares the derived index with postmeta; integer ids only, and the table name comes from this plugin.
 		return $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT row_id, collection_id, field_id, value_seq, value_text, value_number, value_date, value_date_end, post_status
 				FROM {$table}
-				WHERE collection_id = %d",
+				WHERE collection_id = %d AND row_id IN ({$ids})",
 				$collection_id
 			),
 			ARRAY_A
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+	}
+
+	private function count_indexed_rows( int $collection_id ): int {
+		global $wpdb;
+
+		$table = $this->table_name();
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Counts the derived index; the table name comes from this plugin.
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE collection_id = %d", $collection_id ) );
 	}
 
 	private function signature( array $row ): string {
