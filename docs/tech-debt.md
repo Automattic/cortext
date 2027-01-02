@@ -4,7 +4,7 @@ A running log of the workarounds in this codebase. Most are here because a primi
 
 The doc has two sections. **Upstream opportunities** are gaps in Gutenberg, WordPress, or supporting libraries; if upstream fills them, the corresponding plugin code disappears. **Internal debt** is work we own to schedule.
 
-Each entry has a stable slug anchor (`td-…`). Code that works around an entry should tag itself with `tech-debt.md#td-slug` (not every entry has tags yet), so `grep -r 'tech-debt.md#td-row-sort-split' src/` lights up every spot affected. Entries follow **What** (the problem), **Where** (the load-bearing code), and **Solution** (how this gets cleaner).
+Each entry has a stable slug anchor (`td-…`). Code that works around an entry should tag itself with `tech-debt.md#td-slug` (not every entry has tags yet), so `grep -r 'tech-debt.md#td-dataviews-inline-editing' src/` lights up every spot affected. Entries follow **What** (the problem), **Where** (the load-bearing code), and **Solution** (how this gets cleaner).
 
 Pair with [decisions.md](decisions.md) for the choices we have made peace with. New product work lives in GitHub issues and milestones.
 
@@ -46,11 +46,11 @@ Collections render inside the editor canvas, where the block editor's writing fl
 
 The first is an append row at the bottom of a layout for the "+ New" affordance. Table and list use a Cortext footer mounted just outside `<DataViews>`, with a CSS layer that works around DataViews' default `height: 100%`. Grid is trickier: the button needs to sit with the cards, so Cortext finds the last rendered `.dataviews-view-grid__row` and portals a grid cell into it. Empty grid views fall back to a local grid shell until DataViews renders a real grid row.
 
-The second is a footer row for column summaries and table-level bulk actions. The calculation footer has to find the rendered `.dataviews-view-table`, watch for it with a `MutationObserver`, and portal a `<tfoot>` into the table after DataViews renders. Table bulk-action controls share that footer row so selected-row controls and column summaries sit on one line. Calculations also need rows after search/filter but before pagination, which DataViews does not hand back; Cortext runs DataViews' `filterSortAndPaginate` helper a second time with `page` and `perPage` removed.
+The second is a footer row for column summaries and table-level bulk actions. The calculation footer has to find the rendered `.dataviews-view-table`, watch for it with a `MutationObserver`, and portal a `<tfoot>` into the table after DataViews renders. Table bulk-action controls share that footer row so selected-row controls and column summaries sit on one line. The totals come from the server, with each page.
 
-**Where.** `DataViewNewRowButton` in `src/components/DataViewNewRowButton.js`, `GridNewRowPortal` in `src/components/GridNewRowPortal.js`, `TableCalculationsFooter` in `src/components/TableCalculationsFooter.js`, the footer mount and second filtering pass in `src/components/CollectionDataViews.js`, and the footer / new-row-card / footer-row rules in `src/components/CollectionDataViews.scss`, `src/components/CollectionDataViews.grid.scss`, and `src/components/CollectionDataViews.list.scss`.
+**Where.** `DataViewNewRowButton` in `src/components/DataViewNewRowButton.js`, `GridNewRowPortal` in `src/components/GridNewRowPortal.js`, `TableCalculationsFooter` in `src/components/TableCalculationsFooter.js`, the footer mount in `src/components/CollectionDataViews.js`, and the footer / new-row-card / footer-row rules in `src/components/CollectionDataViews.scss`, `src/components/CollectionDataViews.grid.scss`, and `src/components/CollectionDataViews.list.scss`.
 
-**Solution.** Upstream needs an append-item slot per layout (covers "+ New"), a table `renderFooter` / `renderSummaryRow` slot (covers calculations and table-level bulk actions), and a helper that returns filtered rows before pagination (covers summary computation). The internal `view.calculations` storage concern is separate; see [td-table-calculations-schema](#td-table-calculations-schema).
+**Solution.** Upstream needs an append-item slot per layout (covers "+ New"), and a table `renderFooter` / `renderSummaryRow` slot (covers calculations and table-level bulk actions). The internal `view.calculations` storage concern is separate; see [td-table-calculations-schema](#td-table-calculations-schema).
 
 <a id="td-dataviews-option-color"></a>
 
@@ -108,9 +108,9 @@ DataViews 22.2 also opens every row with an empty cell, a `tr::before` drawn as 
 
 **DataViews has no query-capability contract for custom field types.**
 
-**What.** Each Cortext field type advertises its sortable / filterable / text-like / storage-type / supported-operators contract in PHP's `FieldTypeRegistry`, a local stand-in. WordPress post meta and DataViews each know part of that story, but neither exposes the whole contract for custom field types today. REST sends it with each field, the client reads it to decide whether a sort or filter can go to the server, and PHP validates requests against the same registry. When the answer is "no", the view falls back to client mode (see [td-row-sort-split](#td-row-sort-split) and [td-row-filter-split](#td-row-filter-split) for the consequences).
+**What.** Each Cortext field type advertises its sortable / filterable / text-like / storage-type / supported-operators contract in PHP's `FieldTypeRegistry`, a local stand-in. WordPress post meta and DataViews each know part of that story, but neither exposes the whole contract for custom field types today. REST sends it with each field, the client reads it to offer the sorts and filters a property takes, and PHP validates requests against the same registry.
 
-**Where.** `includes/Fields/FieldTypeRegistry.php`, `cortext_capabilities` in `includes/PostType/Field.php`, `serverFilterNode` / `buildQueryPlan` in `src/hooks/useCollectionRows.js`, and `RowsFilterQuery::validate_sort()` / `compile_filters()` in `includes/Rest/RowsFilterQuery.php`.
+**Where.** `includes/Fields/FieldTypeRegistry.php`, `cortext_capabilities` in `includes/PostType/Field.php`, `mapField` in `src/hooks/fieldMapping.js`, and `RowsFilterQuery::validate_sort()` / `compile_filters()` in `includes/Rest/RowsFilterQuery.php`.
 
 **Solution.** A first-class query-capability contract for custom fields, either on DataViews directly or on WordPress post meta. Custom types would declare sortable / filterable operators once; DataViews and REST would read that declaration, and Cortext's registry would go.
 
@@ -140,7 +140,7 @@ That makes row reorder sensitive to DataViews DOM changes: density classes, bulk
 
 **DataViews has no way to add a layout.**
 
-**What.** DataViews renders only its own layouts: it returns nothing for a `view.type` it doesn't know, its layout menu lists only its own layouts, and it doesn't export the context a layout reads. Cortext's board and calendar are its own layouts. A board view keeps `type: 'board'` with the board's settings in `layoutByType.board` and its card fields in `fieldsByType.board`, and a calendar view does the same under `calendar`. DataViews gets a grid view without pages or groups, so search, filters and view options still work, and Cortext renders the columns or the days in place of `DataViews.Layout`. Because the stock layout menu can't offer them, collection views use a Cortext layout menu for every layout. Both load every row of the collection in client mode, since columns and days can't page.
+**What.** DataViews renders only its own layouts: it returns nothing for a `view.type` it doesn't know, its layout menu lists only its own layouts, and it doesn't export the context a layout reads. Cortext's board and calendar are its own layouts. A board view keeps `type: 'board'` with the board's settings in `layoutByType.board` and its card fields in `fieldsByType.board`, and a calendar view does the same under `calendar`. DataViews gets a grid view without pages or groups, so search, filters and view options still work, and Cortext renders the columns or the days in place of `DataViews.Layout`. Because the stock layout menu can't offer them, collection views use a Cortext layout menu for every layout. Both load every row of the view, since columns and days can't page (see [td-boards-load-every-document](#td-boards-load-every-document)).
 
 **Where.** `src/components/dataViewLayouts.js`, the `isCortextLayout` branches of `withActiveLayout` and `mergeDataViewsChange` in `src/components/dataViewAdapter.js`, `src/components/board/`, `src/components/calendar/`, the `layout` and `layoutSwitcher` props of `DataViewsChrome` in `src/components/CollectionDataViewChrome.js`, and the board and calendar rendering in `src/components/CollectionDataViews.js` and `src/components/PublicDataView.js`.
 
@@ -212,7 +212,7 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 
 **DataViews groups rows by exact value only.**
 
-**What.** DataViews groups rows by whatever the field's `getValue` returns (`getDataByGroup`), one group per distinct value, and `view.groupBy` only carries `field`, `direction` and `showLabel`. A document can't sit in two groups, and two groups can't share a name. In Cortext the rows endpoint works out the groups (`RowsGroups`): dates by day, week, month, year or distance from today, numbers by range, text by first letter, a Status by its groups, and one group per option, person or related document. The saved view keeps `granularity` or `range` on `groupBy`, and each row comes with its `group`. DataViews gets a field of its own for the grouping (`src/utils/groupBuckets.js`), whose value is the group's name, and an id per place for a document that shows in several (`placeId`). A second person or document with the same name gets a number after it. The group field has to stay out of DataViews' sort menu, so DataViews gets a copy that can't sort while Cortext's own filtering sorts with it. The endpoint reads the property for every matching row to slice one page: about 30 to 75 ms on 11000 documents, less than ordering by a person or a relation in SQL took, and about 300 ms by a rollup, which isn't stored. A second level of grouping doesn't exist, and a Notion board with sub-groups comes in without them, with a note in the import.
+**What.** DataViews groups rows by whatever the field's `getValue` returns (`getDataByGroup`), one group per distinct value, and `view.groupBy` only carries `field`, `direction` and `showLabel`. A document can't sit in two groups, and two groups can't share a name. In Cortext the rows endpoint works out the groups (`RowsGroups`): dates by day, week, month, year or distance from today, numbers by range, text by first letter, a Status by its groups, and one group per option, person or related document. The saved view keeps `granularity` or `range` on `groupBy`, and each row comes with its `group`. DataViews gets a field of its own for the grouping (`src/utils/groupBuckets.js`), whose value is the group's name, and an id per place for a document that shows in several (`placeId`). A second person or document with the same name gets a number after it. The group field can't sort, so it stays out of DataViews' sort menu. The endpoint reads the property for every matching row to slice one page: about 30 to 75 ms on 11000 documents, less than ordering by a person or a relation in SQL took, and about 300 ms by a rollup, which isn't stored. A second level of grouping doesn't exist, and a Notion board with sub-groups comes in without them, with a note in the import.
 
 **Where.** `includes/Rest/RowsGroups.php`, `src/utils/groupBuckets.js`, `adaptViewForDataViews` and `mergeViewChange` in `src/components/dataViewAdapter.js`, `selectedPlaces` in `src/components/CollectionDataViews.js`, and the `view_group` and `view_subgroup` notes in `src/components/notionSkippedSummary.js`.
 
@@ -463,7 +463,7 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 The document someone has open reads through `core-data`, loaded on its own with `getEntityRecord`, which is the load that joins sync. Field saves go through `saveEntityRecord`. Row creation runs `cortext/collection-document-create` and receives the record it returns, and duplicate, trash, and restore put the server's canonical record into `core-data` too.
 
-`useCollectionRows` owns the fetch state, its `requestId` race guard, the manual `refresh()` counter, and the server/client query planner. After a cell save, the view replaces that row with the save response (the REST record, with `meta` merged with `cortext_hydrated_meta`), so the new value shows as soon as the save returns. It then reads the page again in the background, about 400 ms after the last save and never while a cell save is in flight, so footer calculations, order, filters, formulas, and other rows catch up. A read that started before a save returned keeps the saved row.
+`useCollectionRows` owns the fetch state, its `requestId` race guard, the manual `refresh()` counter, and the rows request of a view. After a cell save, the view replaces that row with the save response (the REST record, with `meta` merged with `cortext_hydrated_meta`), so the new value shows as soon as the save returns. It then reads the page again in the background, about 400 ms after the last save and never while a cell save is in flight, so footer calculations, order, filters, formulas, and other rows catch up. A read that started before a save returned keeps the saved row.
 
 What is left of the manual synchronization:
 
@@ -487,41 +487,15 @@ Cross-document views such as Trash can stay behind `/cortext/v1/documents/*` end
 
 ### Row query capabilities
 
-<a id="td-row-sort-split"></a>
+<a id="td-boards-load-every-document"></a>
 
-**Sorting support is split between REST and client mode.**
+**Boards and calendars load every document of the view.**
 
-**What.** Server sort supports title, the built-in dates and people, scalar collection fields (text-like fields, number, date/datetime, select in option order, checkbox), Person properties by display name, and Relations by their first chip's title. A grouped view also sends its grouped field, which REST orders by before the sort. With no explicit sort, REST uses oldest-first ordering so new rows land at the bottom of the table.
+**What.** The server searches, filters and sorts them, but they ask for all its pages and place the documents themselves. A board with 11000 documents takes 55 requests before it shows, and each one repeats the search, the filters and the sorts. Tables, grids and lists only ever ask for the page they show.
 
-The client reads each field's `sortable` capability from REST (`cortext_capabilities` on field records, `fields[].sortable` in the rows response) instead of keeping its own type list. The split that's left is client mode: multiselect values and scalar Rollups can sort in DataViews but not on the server, so sorting by them fetches every page and sorts locally. Files and list-style Rollups can't sort anywhere; their column menu has no Sort actions, and saved views drop sorts on them.
+**Where.** `loadAll` in `src/hooks/useCollectionRows.js`, `BoardLayout` and `CalendarLayout`, and the `all` mode of `DataView::rows_init()` for published views.
 
-**Where.** The query planner in `src/hooks/useCollectionRows.js`, saved-view reconciliation in `src/components/CollectionDataViews.js`, `FieldTypeRegistry`, and `RowsFilterQuery::validate_sort()`.
-
-**Solution.** Give multiselect values and Rollups a server order (see [td-display-value-sort](#td-display-value-sort)), then remove the fetch-all fallback, keeping client-only sorting only for view state the rows endpoint can't express.
-
-<a id="td-row-filter-split"></a>
-
-**Filtering support is split between REST and client mode.**
-
-**What.** Server-side filtering supports the documented operator set, title filters, split-term search, and nested `AND` / `OR` groups through `RowsFilterQuery` and `RowsMetaQuery`. When the server cannot handle a filter, the hook falls back to client mode, fetches all pages, applies grouped filters in a small Cortext wrapper, and lets DataViews handle the remaining flat search/sort/pagination work. Boards and calendars, which load every document, also have the server filter them when it can, and only search and sort them in the browser.
-
-The client reads which operators each field supports from REST, then checks grouping and value shape itself before choosing server mode. Display-value fields are still client-only, and grouped filters only go server-side when every descendant is supported. The registry behind those operators is a stand-in too; see [td-dataviews-query-capability-contract](#td-dataviews-query-capability-contract).
-
-**Where.** `serverFilterNode` / `buildQueryPlan` in `src/hooks/useCollectionRows.js`, `filterSortAndPaginateWithGroups` in `src/components/groupedFilters.js`, `RowsFilterQuery`, `RowsMetaQuery`, and `prefillFromFilters` in `src/components/DataViewNewRowButton.js`.
-
-**Solution.** Give display-value fields their own query semantics on the server, instead of pretending stored meta is the UI value, then remove the fetch-all fallback.
-
-<a id="td-display-value-sort"></a>
-
-**Rollups, Files and Person guests still have no server sort by display value.**
-
-**What.** For these properties the stored value is an internal handle or isn't stored at all, while the useful sort is the displayed value. Relations, Person properties and the built-in people already sort by display value through correlated subqueries that read the live title or display name (see the 2026-12-08 entry in `docs/decisions.md`). Files would sort by filename through the same kind of subquery on attachments. Rollups can't: their value is computed from the related rows and never stored, so ordering by it needs either materialized values or computing them in SQL per request. Scalar Rollups sort in client mode today, and list-style Rollups and Files can't sort.
-
-Person guests (people without an account, in `person-guests-<id>`) don't count for the Person sort either: their names sit in a JSON list the query can't read portably, so a row with only guests sorts with the empty ones. Sorting them needs their names in a column SQL can order by, such as one meta row per guest name or a row in the value index.
-
-**Where.** `RowsFilterQuery::field_order_sql()`; the Rollup and Files cases in `mapField` (`src/hooks/fieldMapping.js`).
-
-**Solution.** Add a Files subquery on the Relation pattern. Decide Rollups in their own issue, with benchmark data choosing between materialization and per-request computation.
+**Solution.** For boards, [#823](https://github.com/Automattic/cortext/issues/823): the rows endpoint has to answer a page and a total for each group, the hook has to keep a page per column, and a card has to land in the right place in a column that's only partly there. A calendar could ask for the days on screen, once the server can also say which documents have no date and which nearby days have some.
 
 ### Public document rendering
 

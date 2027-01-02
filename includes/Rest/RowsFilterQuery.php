@@ -45,16 +45,18 @@ final class RowsFilterQuery {
 	private array $schema_cache = array();
 
 	/**
-	 * Creates a query for the editor, or for a public read.
-	 *
-	 * @param bool $public_view Whether relations sort by the rows visitors see.
-	 */
-	/**
 	 * Swaps a compiled filter clause for another, or returns null to keep it.
 	 *
 	 * @var (callable(string,array):?array)|null
 	 */
 	private $replace_clause = null;
+
+	/**
+	 * Whether a filter that can't be read fails them all.
+	 *
+	 * @var bool
+	 */
+	private bool $fails_on_unreadable = true;
 
 	/**
 	 * Starts a query for the app or for a published page.
@@ -72,6 +74,15 @@ final class RowsFilterQuery {
 	 */
 	public function replace_clauses_with( callable $replace ): void {
 		$this->replace_clause = $replace;
+	}
+
+	/**
+	 * Has a filter that can't be read match no rows, instead of failing them
+	 * all. A view can keep one from before its property changed type, and it
+	 * has to open for someone to change it.
+	 */
+	public function match_nothing_for_unreadable_filters(): void {
+		$this->fails_on_unreadable = false;
 	}
 
 	/**
@@ -119,7 +130,7 @@ final class RowsFilterQuery {
 				'id'       => $field_id,
 				'key'      => $key,
 				'type'     => $type,
-				'sortable' => FieldTypeRegistry::is_sortable( $type ),
+				'sortable' => FieldTypeRegistry::is_field_sortable( $field_id, $type ),
 			);
 			$filter_type    = FieldTypeRegistry::filter_type_for_field( $field_id, $type );
 			if ( $filter_type !== $type ) {
@@ -487,17 +498,18 @@ final class RowsFilterQuery {
 		}
 
 		$field = $field_schema[ $field_key ];
-		if ( 'person' === $field['type'] ) {
-			return array(
-				'join'    => '',
-				'orderby' => $this->person_field_orderby( $field_key, $direction ),
-			);
-		}
 		if ( 'relation' === $field['type'] ) {
 			$title = $this->relation_title_sql( $field_key );
 			return array(
 				'join'    => '',
 				'orderby' => "CASE WHEN {$title} IS NULL THEN 1 ELSE 0 END ASC, {$title} {$direction}",
+			);
+		}
+		if ( 'multiselect' === $field['type'] ) {
+			$option = $this->first_option_sql( $field );
+			return array(
+				'join'    => '',
+				'orderby' => "CASE WHEN {$option} IS NULL THEN 1 ELSE 0 END ASC, {$option} {$direction}",
 			);
 		}
 
@@ -531,6 +543,20 @@ final class RowsFilterQuery {
 	}
 
 	/**
+	 * Subquery for the position of a row's first option, in the order of the
+	 * property's options, like a select sorts.
+	 *
+	 * @param array $field Multiselect entry in the field schema.
+	 */
+	private function first_option_sql( array $field ): string {
+		global $wpdb;
+
+		$value = OptionOrder::rank_sql( 'cortext_sort_option.meta_value', (int) $field['id'] ) ?? 'cortext_sort_option.meta_value';
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- rank_sql() prepares its values.
+		return "(SELECT MIN({$value}) FROM {$wpdb->postmeta} AS cortext_sort_option WHERE cortext_sort_option.post_id = {$wpdb->posts}.ID AND " . $wpdb->prepare( "cortext_sort_option.meta_key = %s AND cortext_sort_option.meta_value <> '')", $field['key'] );
+	}
+
+	/**
 	 * Subquery for the title of a row's first relation chip: the earliest
 	 * stored target the reader sees, which is the chip shown first.
 	 * Untitled targets use the `#id` label the chip shows. LOWER() keeps the
@@ -561,28 +587,6 @@ final class RowsFilterQuery {
 	 */
 	private function direction( array $order ): string {
 		return ( $order['direction'] ?? 'asc' ) === 'desc' ? 'DESC' : 'ASC';
-	}
-
-	/**
-	 * Sorts a person field by its alphabetically first name, so a row
-	 * with several people sorts once. Rows without anyone go last.
-	 *
-	 * @param string $field_key `field-<id>` meta key.
-	 * @param string $direction `ASC` or `DESC`.
-	 */
-	private function person_field_orderby( string $field_key, string $direction ): string {
-		global $wpdb;
-
-		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$name = $wpdb->prepare(
-			"(SELECT MIN(cortext_sort_user.display_name) FROM {$wpdb->postmeta} AS cortext_sort_person
-				INNER JOIN {$wpdb->users} AS cortext_sort_user ON cortext_sort_user.ID = CAST(cortext_sort_person.meta_value AS UNSIGNED)
-				WHERE cortext_sort_person.post_id = {$wpdb->posts}.ID AND cortext_sort_person.meta_key = %s)",
-			$field_key
-		);
-		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-
-		return "CASE WHEN {$name} IS NULL THEN 1 ELSE 0 END ASC, {$name} {$direction}";
 	}
 
 	/**
@@ -747,7 +751,8 @@ final class RowsFilterQuery {
 			return $this->invalid_filter( __( 'Filter must include a field and operator.', 'cortext' ) );
 		}
 
-		return $this->compile_filter_leaf( $node, $field_schema, $collection_id );
+		$compiled = $this->compile_filter_leaf( $node, $field_schema, $collection_id );
+		return is_wp_error( $compiled ) && ! $this->fails_on_unreadable ? self::nothing_clause() : $compiled;
 	}
 
 	/**
@@ -846,9 +851,10 @@ final class RowsFilterQuery {
 			);
 		}
 
-		$field = $field_schema[ $field_key ];
-		$type  = self::filter_type( $field );
-		$value = $filter['value'] ?? null;
+		$field     = $field_schema[ $field_key ];
+		$field_key = $field['key'];
+		$type      = self::filter_type( $field );
+		$value     = $filter['value'] ?? null;
 		if ( ! in_array( $operator, $field['operators'], true ) ) {
 			return $this->invalid_filter_operator( $operator, $field_key );
 		}

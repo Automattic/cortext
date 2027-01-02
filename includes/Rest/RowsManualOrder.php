@@ -448,19 +448,21 @@ final class RowsManualOrder {
 			return $validation;
 		}
 
-		// Formulas calculated for the reader sort by the values they see.
-		$failed   = null;
-		$live_ids = ( new RowsController() )->row_ids_in_live_order(
+		// Rollups, names and formulas calculated for the reader sort by the
+		// values they see.
+		$failed         = null;
+		$calculated_ids = ( new RowsController() )->row_ids_in_calculated_order(
 			$collection_id,
 			$sort,
+			$field_schema,
 			function ( ?array $stored ) use ( $collection_id, &$failed ): array {
 				$row_ids = $this->row_ids_for_sort( $collection_id, $stored );
 				$failed  = is_wp_error( $row_ids ) ? $row_ids : null;
 				return null === $failed ? $row_ids : array();
 			}
 		);
-		if ( null !== $failed || null !== $live_ids ) {
-			return $failed ?? $live_ids;
+		if ( null !== $failed || null !== $calculated_ids ) {
+			return $failed ?? $calculated_ids;
 		}
 
 		$wordbless_ids = $this->wordbless_row_ids_for_sort( $trait_term_id, $order_tt_id, $sort, $field_schema );

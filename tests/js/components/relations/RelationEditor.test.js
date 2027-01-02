@@ -61,7 +61,7 @@ beforeEach( () => {
 } );
 
 describe( 'RelationEditor', () => {
-	it( 'queries the rows endpoint in server mode (no forceClient)', async () => {
+	it( 'queries the rows endpoint', async () => {
 		mockRowsResponse( {
 			data: [ { id: 22, title: { raw: 'Ada Lovelace' } } ],
 			collection: { title: { raw: 'People' } },

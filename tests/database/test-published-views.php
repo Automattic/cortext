@@ -163,9 +163,50 @@ final class Test_Published_Views extends TestCase {
 		}
 	}
 
+	public function test_a_rollup_sort_tells_visitors_nothing_about_documents_they_cannot_open(): void {
+		wp_set_current_user( 1 );
+		$clients     = self::create_document( 'Sorted clients', 'private' );
+		$relation    = self::create_property( 'relation' );
+		$relation_id = (int) substr( $relation, 6 );
+		update_post_meta( $relation_id, 'related_collection_id', $clients );
+		$count    = self::create_property( 'rollup' );
+		$count_id = (int) substr( $count, 6 );
+		update_post_meta( $count_id, 'rollup_relation_field_id', $relation_id );
+		update_post_meta( $count_id, 'rollup_aggregator', 'count' );
+		$open_two = get_posts(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'title'       => 'Open two',
+			)
+		)[0]->ID;
+		add_post_meta( $open_two, $relation, (string) self::create_document( 'Sorted client', 'private' ) );
+		wp_set_current_user( 0 );
+
+		$rows = array();
+		foreach ( array( 'asc', 'desc' ) as $direction ) {
+			$rows[] = $this->rows_of(
+				$this->publish_view(
+					'table',
+					'is',
+					'open',
+					'',
+					array(
+						'sort' => array(
+							'field'     => $count,
+							'direction' => $direction,
+						),
+					)
+				)
+			);
+		}
+		$this->assertCount( 3, $rows[0] );
+		$this->assertSame( $rows[0], $rows[1] );
+	}
+
 	public function test_a_collection_without_an_address_is_in_no_public_list(): void {
 		$lists = static function (): array {
-			$rest  = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
+			$rest = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
 			$rest->set_query_params(
 				array(
 					'per_page' => 100,
@@ -174,11 +215,17 @@ final class Test_Published_Views extends TestCase {
 			);
 			$found = array( array_column( rest_do_request( $rest )->get_data(), 'id' ) );
 			foreach ( array( array( 'p' => self::$collection_id ), array( 'posts_per_page' => 100 ), array( 's' => 'Plans' ) ) as $args ) {
-				$query                    = new WP_Query();
+				$query                   = new WP_Query();
 				$GLOBALS['wp_the_query'] = $query;
-				$found[]                  = wp_list_pluck( $query->query( $args + array( 'post_type' => Document::POST_TYPE ) ), 'ID' );
+				$found[]                 = wp_list_pluck( $query->query( $args + array( 'post_type' => Document::POST_TYPE ) ), 'ID' );
 			}
-			$block   = apply_filters( 'query_loop_block_query_vars', array( 'post_type' => Document::POST_TYPE, 'posts_per_page' => 100 ) );
+			$block   = apply_filters(
+				'query_loop_block_query_vars',
+				array(
+					'post_type'      => Document::POST_TYPE,
+					'posts_per_page' => 100,
+				)
+			);
 			$found[] = wp_list_pluck( ( new WP_Query( $block ) )->posts, 'ID' );
 			return array_map( static fn( array $ids ): bool => in_array( self::$collection_id, $ids, true ), $found );
 		};

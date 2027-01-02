@@ -95,28 +95,6 @@ describe( 'groupBucketField', () => {
 		).toEqual( [ 'Acme (2)' ] );
 	} );
 
-	it( 'keeps the server’s order of groups, whatever their names', () => {
-		const grouped = groupBucketField( field( 'person' ), {
-			field: 'field-1',
-			direction: 'desc',
-		} );
-		const items = [ 'Zoe', 'Ada', null ].map( ( label, order ) => ( {
-			group: {
-				field: 'field-1',
-				by: 'person',
-				value: label,
-				order,
-				...( label ? { label } : {} ),
-			},
-		} ) );
-		const shown = items.map( ( item ) => grouped.getValue( { item } ) );
-		expect(
-			[ ...shown ]
-				.reverse()
-				.sort( ( a, b ) => grouped.sort( a, b, 'desc' ) )
-		).toEqual( [ 'Zoe', 'Ada', 'Empty' ] );
-	} );
-
 	it( 'doesn’t name groups after the rows of the view before', () => {
 		const month = { granularity: 'month' };
 		expect(
@@ -138,9 +116,6 @@ describe( 'groupBucketField', () => {
 			grouped.getValue( { item: { meta: { 'field-1': value } } } )
 		);
 		expect( shown ).toEqual( [ 'b', 'Empty', 'a' ] );
-		expect(
-			[ ...shown ].sort( ( a, b ) => grouped.sort( a, b, 'desc' ) )
-		).toEqual( [ 'b', 'a', 'Empty' ] );
 	} );
 
 	it( 'names checkboxes and leaves ungrouped views as they are', () => {

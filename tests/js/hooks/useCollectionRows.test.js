@@ -8,7 +8,6 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 import apiFetch from '@wordpress/api-fetch';
 import useCollectionRows, {
 	buildQueryArgs,
-	buildQueryPlan,
 	recordToRow,
 } from '../../../src/hooks/useCollectionRows';
 import { notifyCollectionRowsChanged } from '../../../src/hooks/rowInvalidation';
@@ -128,12 +127,9 @@ describe( 'useCollectionRows', () => {
 			perPage: 50,
 		};
 
-		const { result } = renderHook( () =>
-			useCollectionRows( 7, view, baseFields )
-		);
+		renderHook( () => useCollectionRows( 7, view, baseFields ) );
 
 		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 1 ) );
-		expect( result.current.queryMode ).toBe( 'server' );
 		expect( lastRequestPath() ).toContain( 'trait=7' );
 		expect( lastRequestPath() ).toContain( 'context=edit' );
 		expect( lastRequestPath() ).toContain( 'page=2' );
@@ -209,7 +205,7 @@ describe( 'useCollectionRows', () => {
 		expect( result.current.lastValidPage ).toBeNull();
 	} );
 
-	it( 'leaves the page alone in client mode', async () => {
+	it( 'leaves the page alone when it loads every row', async () => {
 		apiFetch.mockResolvedValue( {
 			rows: [],
 			collection: { id: 7 },
@@ -219,13 +215,12 @@ describe( 'useCollectionRows', () => {
 		const view = { type: 'table', filters: [], page: 3, perPage: 2 };
 
 		const { result } = renderHook( () =>
-			useCollectionRows( 7, view, baseFields, { forceClient: true } )
+			useCollectionRows( 7, view, baseFields, { loadAll: true } )
 		);
 
 		await waitFor( () =>
 			expect( result.current.hasResolved ).toBe( true )
 		);
-		expect( result.current.queryMode ).toBe( 'client' );
 		expect( result.current.lastValidPage ).toBeNull();
 	} );
 
@@ -260,7 +255,9 @@ describe( 'useCollectionRows', () => {
 		} );
 
 		await waitFor( () => expect( result.current.error ).toBe( failure ) );
-		expect( lastRequestPath() ).toContain( 'filters[0][field]=field-10' );
+		expect( lastRequestPath() ).toContain(
+			'view[filters][0][field]=field-10'
+		);
 		expect( result.current.data ).toEqual( [] );
 		expect( result.current.paginationInfo ).toEqual( {
 			totalItems: 0,
@@ -321,7 +318,7 @@ describe( 'useCollectionRows', () => {
 		expect( result.current.data ).toEqual( [] );
 	} );
 
-	it( 'forwards search and supported sort in server mode', async () => {
+	it( 'sends the search and the sorts', async () => {
 		const view = {
 			type: 'table',
 			search: 'alpha beta',
@@ -335,19 +332,18 @@ describe( 'useCollectionRows', () => {
 			perPage: 25,
 		};
 
-		const { result } = renderHook( () =>
-			useCollectionRows( 7, view, baseFields )
-		);
+		renderHook( () => useCollectionRows( 7, view, baseFields ) );
 
 		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 1 ) );
-		expect( result.current.queryMode ).toBe( 'server' );
 		expect( lastRequestPath() ).toContain( 'search=alpha beta' );
-		expect( lastRequestPath() ).toContain( 'sort[field]=field-20' );
-		expect( lastRequestPath() ).toContain( 'sort[direction]=desc' );
-		expect( lastRequestPath() ).toContain( 'sort[then][0][field]=title' );
+		expect( lastRequestPath() ).toContain( 'view[sort][field]=field-20' );
+		expect( lastRequestPath() ).toContain( 'view[sort][direction]=desc' );
+		expect( lastRequestPath() ).toContain(
+			'view[sort][then][0][field]=title'
+		);
 	} );
 
-	it( 'requests calculations in server mode and stores the response totals', async () => {
+	it( 'asks for calculations and stores the totals', async () => {
 		apiFetch.mockResolvedValue( {
 			rows: [ { id: 1 } ],
 			collection: null,
@@ -376,14 +372,13 @@ describe( 'useCollectionRows', () => {
 			expect( result.current.data ).toEqual( [ { id: 1 } ] )
 		);
 		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
-		expect( result.current.queryMode ).toBe( 'server' );
 		expect( result.current.calculations ).toEqual( {
 			'field-20': { calculation: 'sum', value: 30 },
 		} );
 		expect( lastRequestPath() ).toContain( 'calculations[field-20]=sum' );
 	} );
 
-	it( 'fetches remaining client-mode pages in parallel', async () => {
+	it( 'loads the pages after the first in parallel for a layout that shows every row', async () => {
 		const resolvers = new Map();
 		apiFetch.mockImplementation( ( { path } ) => {
 			const page = Number(
@@ -419,7 +414,7 @@ describe( 'useCollectionRows', () => {
 		};
 
 		const { result } = renderHook( () =>
-			useCollectionRows( 7, view, baseFields, { forceClient: true } )
+			useCollectionRows( 7, view, baseFields, { loadAll: true } )
 		);
 
 		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 4 ) );
@@ -435,66 +430,7 @@ describe( 'useCollectionRows', () => {
 		);
 	} );
 
-	it( 'falls back to paged client mode for unsupported filters and sorts', async () => {
-		const view = {
-			type: 'table',
-			filters: [
-				{
-					field: 'field-30',
-					operator: 'contains',
-					value: 'unsupported relation',
-				},
-			],
-			sort: {
-				field: 'field-40',
-				direction: 'asc',
-			},
-			page: 2,
-			perPage: 50,
-		};
-
-		const { result } = renderHook( () =>
-			useCollectionRows( 7, view, baseFields )
-		);
-
-		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 1 ) );
-		expect( result.current.queryMode ).toBe( 'client' );
-		expect( lastRequestPath() ).toContain( 'page=1' );
-		expect( lastRequestPath() ).toContain( 'per_page=100' );
-		expect( lastRequestPath() ).not.toContain( 'filters[0][field]' );
-		expect( lastRequestPath() ).not.toContain( 'sort[field]' );
-	} );
-
-	it( 'falls back for text-like system fields the server rejects', async () => {
-		const view = {
-			type: 'table',
-			filters: [
-				{
-					field: 'created_by',
-					operator: 'is',
-					value: 'Ada',
-				},
-			],
-			sort: {
-				field: 'created_by',
-				direction: 'asc',
-			},
-			page: 1,
-			perPage: 25,
-		};
-
-		const { result } = renderHook( () =>
-			useCollectionRows( 7, view, baseFields )
-		);
-
-		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 1 ) );
-		expect( result.current.queryMode ).toBe( 'client' );
-		expect( lastRequestPath() ).toContain( 'page=1' );
-		expect( lastRequestPath() ).toContain( 'per_page=100' );
-		expect( lastRequestPath() ).not.toContain( 'created_by' );
-	} );
-
-	it( 'omits incomplete known filters instead of falling back to client mode', async () => {
+	it( 'leaves out filters without a value yet', async () => {
 		const view = {
 			type: 'table',
 			filters: [
@@ -508,18 +444,15 @@ describe( 'useCollectionRows', () => {
 			perPage: 25,
 		};
 
-		const { result } = renderHook( () =>
-			useCollectionRows( 7, view, baseFields )
-		);
+		renderHook( () => useCollectionRows( 7, view, baseFields ) );
 
 		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 1 ) );
-		expect( result.current.queryMode ).toBe( 'server' );
 		expect( lastRequestPath() ).toContain( 'page=1' );
 		expect( lastRequestPath() ).toContain( 'per_page=25' );
-		expect( lastRequestPath() ).not.toContain( 'filters[0][field]' );
+		expect( lastRequestPath() ).not.toContain( 'filters' );
 	} );
 
-	it( 'forwards supported leaf and grouped filters in server mode', async () => {
+	it( 'sends conditions and groups of them', async () => {
 		const view = {
 			type: 'table',
 			filters: [
@@ -548,54 +481,22 @@ describe( 'useCollectionRows', () => {
 			perPage: 25,
 		};
 
-		const { result } = renderHook( () =>
-			useCollectionRows( 7, view, baseFields )
-		);
+		renderHook( () => useCollectionRows( 7, view, baseFields ) );
 
 		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 1 ) );
-		expect( result.current.queryMode ).toBe( 'server' );
-		expect( lastRequestPath() ).toContain( 'sort[field]=title' );
-		expect( lastRequestPath() ).toContain( 'filters[0][field]=title' );
-		expect( lastRequestPath() ).toContain( 'filters[1][relation]=OR' );
+		expect( lastRequestPath() ).toContain( 'view[sort][field]=title' );
 		expect( lastRequestPath() ).toContain(
-			'filters[1][filters][0][field]=field-10'
+			'view[filters][0][field]=title'
 		);
 		expect( lastRequestPath() ).toContain(
-			'filters[1][filters][1][field]=field-20'
+			'view[filters][1][relation]=OR'
 		);
-	} );
-
-	it( 'falls back when an AND group has an unsupported descendant', async () => {
-		const view = {
-			type: 'table',
-			filters: [
-				{
-					relation: 'AND',
-					filters: [
-						{
-							field: 'field-10',
-							operator: 'contains',
-							value: 'urgent',
-						},
-						{
-							field: 'field-30',
-							operator: 'contains',
-							value: 'unsupported relation',
-						},
-					],
-				},
-			],
-			page: 1,
-			perPage: 25,
-		};
-
-		const { result } = renderHook( () =>
-			useCollectionRows( 7, view, baseFields )
+		expect( lastRequestPath() ).toContain(
+			'view[filters][1][filters][0][field]=field-10'
 		);
-
-		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 1 ) );
-		expect( result.current.queryMode ).toBe( 'client' );
-		expect( lastRequestPath() ).not.toContain( 'filters[0][field]' );
+		expect( lastRequestPath() ).toContain(
+			'view[filters][1][filters][1][field]=field-20'
+		);
 	} );
 
 	it( 'serializes array filter values', () => {
@@ -628,57 +529,7 @@ describe( 'useCollectionRows', () => {
 			]
 		);
 
-		expect( args[ 'filters[0][value][0]' ] ).toBe( 'alpha' );
-		expect( args[ 'filters[0][value][1]' ] ).toBe( 'beta' );
-	} );
-
-	it( 'normalizes DataViews option filter value shapes for server queries', () => {
-		const multiValueArgs = buildQueryArgs(
-			7,
-			{
-				filters: [
-					{
-						field: 'field-60',
-						operator: 'isAny',
-						value: 'Finished',
-					},
-				],
-			},
-			baseFields
-		);
-		const singleValueArgs = buildQueryArgs(
-			7,
-			{
-				filters: [
-					{
-						field: 'field-60',
-						operator: 'is',
-						value: [ 'Finished' ],
-					},
-				],
-			},
-			baseFields
-		);
-
-		expect( multiValueArgs[ 'filters[0][operator]' ] ).toBe( 'isAny' );
-		expect( multiValueArgs[ 'filters[0][value][0]' ] ).toBe( 'Finished' );
-		expect( singleValueArgs[ 'filters[0][operator]' ] ).toBe( 'is' );
-		expect( singleValueArgs[ 'filters[0][value]' ] ).toBe( 'Finished' );
-		expect(
-			buildQueryPlan(
-				7,
-				{
-					filters: [
-						{
-							field: 'field-60',
-							operator: 'isAny',
-							value: 'Finished',
-						},
-					],
-				},
-				baseFields
-			).mode
-		).toBe( 'server' );
+		expect( args.view.filters[ 0 ].value ).toEqual( [ 'alpha', 'beta' ] );
 	} );
 
 	it( 'treats incomplete grouped filters as no-op filters with relation semantics', () => {
@@ -729,59 +580,17 @@ describe( 'useCollectionRows', () => {
 			baseFields
 		);
 
-		expect( andArgs[ 'filters[0][relation]' ] ).toBe( 'AND' );
-		expect( andArgs[ 'filters[0][filters][0][field]' ] ).toBe( 'field-10' );
-		expect( orArgs[ 'filters[0][relation]' ] ).toBe( 'OR' );
-		expect( orArgs[ 'filters[0][filters][0][field]' ] ).toBe( 'field-10' );
-	} );
-
-	it( 'normalizes DataViews boolean checkbox filters to server checkbox operators', () => {
-		const checkedArgs = buildQueryArgs(
-			7,
-			{
-				filters: [
-					{
-						field: 'field-50',
-						operator: 'is',
-						value: true,
-					},
-				],
-			},
-			baseFields
-		);
-		const uncheckedArgs = buildQueryArgs(
-			7,
-			{
-				filters: [
-					{
-						field: 'field-50',
-						operator: 'isNot',
-						value: true,
-					},
-				],
-			},
-			baseFields
-		);
-
-		expect( checkedArgs[ 'filters[0][operator]' ] ).toBe( 'isChecked' );
-		expect( checkedArgs[ 'filters[0][value]' ] ).toBeUndefined();
-		expect( uncheckedArgs[ 'filters[0][operator]' ] ).toBe( 'isUnchecked' );
-		expect( uncheckedArgs[ 'filters[0][value]' ] ).toBeUndefined();
-		expect(
-			buildQueryPlan(
-				7,
-				{
-					filters: [
-						{
-							field: 'field-50',
-							operator: 'is',
-							value: false,
-						},
-					],
-				},
-				baseFields
-			).mode
-		).toBe( 'server' );
+		const contains = {
+			field: 'field-10',
+			operator: 'contains',
+			value: 'urgent',
+		};
+		expect( andArgs.view.filters ).toEqual( [
+			{ relation: 'AND', filters: [ contains ] },
+		] );
+		expect( orArgs.view.filters ).toEqual( [
+			{ relation: 'OR', filters: [ contains ] },
+		] );
 	} );
 
 	it( 'refetches when select and checkbox filters become complete server filters', async () => {
@@ -817,10 +626,14 @@ describe( 'useCollectionRows', () => {
 		} );
 
 		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 2 ) );
-		expect( lastRequestPath() ).toContain( 'filters[0][field]=field-60' );
-		expect( lastRequestPath() ).toContain( 'filters[0][operator]=isAny' );
 		expect( lastRequestPath() ).toContain(
-			'filters[0][value][0]=Finished'
+			'view[filters][0][field]=field-60'
+		);
+		expect( lastRequestPath() ).toContain(
+			'view[filters][0][operator]=isAny'
+		);
+		expect( lastRequestPath() ).toContain(
+			'view[filters][0][value][0]=Finished'
 		);
 
 		rerender( {
@@ -839,111 +652,26 @@ describe( 'useCollectionRows', () => {
 		} );
 
 		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 3 ) );
-		expect( lastRequestPath() ).toContain( 'filters[0][field]=field-50' );
 		expect( lastRequestPath() ).toContain(
-			'filters[0][operator]=isChecked'
+			'view[filters][0][field]=field-50'
 		);
-	} );
-
-	it( 'uses field operators instead of inferring support from type', () => {
-		const view = {
-			filters: [
-				{
-					field: 'field-10',
-					operator: 'contains',
-					value: 'alpha',
-				},
-			],
-		};
-
-		expect(
-			buildQueryPlan( 7, view, [
-				{
-					id: 'field-10',
-					recordId: 10,
-					cortextType: 'text',
-					sortable: true,
-					filterable: true,
-					operators: [ 'contains' ],
-				},
-			] ).mode
-		).toBe( 'server' );
-
-		expect(
-			buildQueryPlan( 7, view, [
-				{
-					id: 'field-10',
-					recordId: 10,
-					cortextType: 'text',
-					sortable: true,
-					filterable: true,
-					operators: [ 'is' ],
-				},
-			] ).mode
-		).toBe( 'client' );
-	} );
-
-	it( 'treats missing operator metadata as unsupported', () => {
-		const plan = buildQueryPlan(
-			7,
-			{
-				filters: [
-					{
-						field: 'field-10',
-						operator: 'contains',
-						value: 'alpha',
-					},
-				],
-			},
-			[
-				{
-					id: 'field-10',
-					recordId: 10,
-					cortextType: 'text',
-					sortable: true,
-					filterable: true,
-				},
-			]
+		expect( lastRequestPath() ).toContain(
+			'view[filters][0][operator]=is'
 		);
-
-		expect( plan.mode ).toBe( 'client' );
-	} );
-
-	it( 'does not serialize unsupported sorts in direct query args', () => {
-		const args = buildQueryArgs(
-			7,
-			{
-				sort: {
-					field: 'field-30',
-					direction: 'asc',
-				},
-				filters: [],
-			},
-			baseFields
-		);
-
-		expect( args[ 'sort[field]' ] ).toBeUndefined();
-		expect( args[ 'sort[direction]' ] ).toBeUndefined();
 	} );
 
 	it( 'treats manual sort as the default row order', () => {
-		const plan = buildQueryPlan(
+		const args = buildQueryArgs(
 			7,
-			{
-				sort: { field: 'manual', direction: 'asc' },
-				page: 1,
-				perPage: 25,
-			},
+			{ sort: { field: 'manual', direction: 'asc' } },
 			baseFields
 		);
 
-		expect( plan.mode ).toBe( 'server' );
-		expect( plan.args[ 'sort[field]' ] ).toBeUndefined();
-		expect( plan.args[ 'sort[direction]' ] ).toBeUndefined();
+		expect( args.view ).toBeUndefined();
 	} );
 
-	it( 'sends the grouped field ahead of the sort in server mode', () => {
-		const plan = buildQueryPlan(
+	it( 'sends the group next to the sort', () => {
+		const args = buildQueryArgs(
 			7,
 			{
 				groupBy: { field: 'field-60', direction: 'desc' },
@@ -954,46 +682,30 @@ describe( 'useCollectionRows', () => {
 			baseFields
 		);
 
-		expect( plan.mode ).toBe( 'server' );
-		expect( plan.args ).toMatchObject( {
-			'group[field]': 'field-60',
-			'group[direction]': 'desc',
-			'sort[field]': 'created_at',
-			'sort[direction]': 'asc',
+		expect( args ).toMatchObject( {
+			view: {
+				groupBy: { field: 'field-60', direction: 'desc' },
+				sort: { field: 'created_at', direction: 'asc' },
+			},
 			page: 2,
 			per_page: 5,
 		} );
 	} );
 
-	it( 'says how a group gathers, and asks for it in client mode too', () => {
+	it( 'says how a group gathers, unless the layout makes its own', () => {
 		const range = { start: 0, end: 100, size: 10 };
-		const { args } = buildQueryPlan(
-			7,
-			{ groupBy: { field: 'field-60', granularity: 'month', range } },
-			baseFields
-		);
-		expect( args ).toMatchObject( {
-			'group[granularity]': 'month',
-			'group[range][start]': 0,
-			'group[range][end]': 100,
-			'group[range][size]': 10,
-		} );
+		const groupBy = { field: 'field-60', granularity: 'month', range };
 
-		const unsorted = {
-			groupBy: { field: 'field-60' },
-			sort: { field: 'field-30', direction: 'asc' },
-		};
-		const client = buildQueryPlan( 7, unsorted, baseFields );
-		expect( client.mode ).toBe( 'client' );
-		expect( client.args[ 'group[field]' ] ).toBe( 'field-60' );
-		const board = buildQueryPlan( 7, unsorted, baseFields, {
-			forceClient: true,
-		} );
-		expect( board.args[ 'group[field]' ] ).toBeUndefined();
+		expect(
+			buildQueryArgs( 7, { groupBy }, baseFields ).view.groupBy
+		).toEqual( { ...groupBy, direction: 'asc' } );
+		expect(
+			buildQueryArgs( 7, { groupBy }, baseFields, { loadAll: true } ).view
+		).toBeUndefined();
 	} );
 
 	it( 'groups ahead of the manual order', () => {
-		const plan = buildQueryPlan(
+		const args = buildQueryArgs(
 			7,
 			{
 				groupBy: { field: 'field-50' },
@@ -1002,76 +714,78 @@ describe( 'useCollectionRows', () => {
 			baseFields
 		);
 
-		expect( plan.mode ).toBe( 'server' );
-		expect( plan.args[ 'group[field]' ] ).toBe( 'field-50' );
-		expect( plan.args[ 'group[direction]' ] ).toBe( 'asc' );
-		expect( plan.args[ 'sort[field]' ] ).toBeUndefined();
+		expect( args.view ).toEqual( {
+			groupBy: { field: 'field-50', direction: 'asc' },
+		} );
 	} );
 
-	it( 'falls back to client mode when the server cannot order the grouped field', () => {
-		const plan = buildQueryPlan(
-			7,
-			{
-				groupBy: { field: 'field-30', direction: 'asc' },
-				sort: { field: 'created_at', direction: 'asc' },
-			},
-			baseFields
-		);
-
-		expect( plan.mode ).toBe( 'client' );
-		expect( plan.args[ 'group[field]' ] ).toBeUndefined();
-	} );
-
-	it( 'does not serialize unsupported groups in direct query args', () => {
+	it( 'searches, filters and sorts on the server for a layout that shows every row', () => {
+		const filters = [
+			{ field: 'field-10', operator: 'contains', value: 'urgent' },
+		];
+		const sort = { field: 'field-20', direction: 'desc' };
 		const args = buildQueryArgs(
 			7,
-			{
-				groupBy: { field: 'field-30', direction: 'asc' },
-				sort: { field: 'created_at', direction: 'asc' },
-			},
-			baseFields
-		);
-
-		expect( args[ 'group[field]' ] ).toBeUndefined();
-		expect( args[ 'sort[field]' ] ).toBe( 'created_at' );
-	} );
-
-	it( 'uses default row order in forced client mode fetches', () => {
-		const plan = buildQueryPlan(
-			7,
-			{
-				sort: { field: 'manual', direction: 'asc' },
-				page: 2,
-				perPage: 25,
-			},
+			{ search: 'a', filters, sort, page: 2, perPage: 25 },
 			baseFields,
-			{ forceClient: true }
+			{ loadAll: true }
 		);
 
-		expect( plan.mode ).toBe( 'client' );
-		expect( plan.args.context ).toBe( 'edit' );
-		expect( plan.args.page ).toBe( 1 );
-		expect( plan.args.per_page ).toBe( 100 );
-		expect( plan.args[ 'sort[field]' ] ).toBeUndefined();
-		expect( plan.args[ 'sort[direction]' ] ).toBeUndefined();
-	} );
-
-	it( 'supports forced paged client mode for relation pickers', async () => {
-		const view = {
-			type: 'table',
-			filters: [],
+		expect( args ).toEqual( {
+			trait: 7,
+			context: 'edit',
 			page: 1,
-			perPage: 25,
-		};
-
-		const { result } = renderHook( () =>
-			useCollectionRows( 7, view, baseFields, { forceClient: true } )
-		);
-
-		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 1 ) );
-		expect( result.current.queryMode ).toBe( 'client' );
-		expect( lastRequestPath() ).toContain( 'per_page=100' );
+			per_page: 200,
+			search: 'a',
+			view: { filters, sort },
+		} );
 	} );
+
+	// Loading the whole collection to sort, filter or group it here made big
+	// ones unusable. Whatever a view asks, the server answers with one page.
+	it.each( [ 'table', 'grid', 'list' ] )(
+		'never asks for more than the page a %s shows',
+		async ( type ) => {
+			apiFetch.mockResolvedValue( {
+				rows: [ { id: 1 } ],
+				collection: null,
+				total: 11000,
+				totalPages: 440,
+			} );
+			const views = baseFields.flatMap( ( { id } ) => [
+				{ sort: { field: id, direction: 'asc' } },
+				{ groupBy: { field: id } },
+				{ filters: [ { field: id, operator: 'isEmpty' } ] },
+				{ filters: [ { field: id, operator: 'isAny', value: 'x' } ] },
+				{
+					filters: [
+						{
+							relation: 'OR',
+							filters: [
+								{ field: id, operator: 'startsWith', value: 1 },
+								{ field: 'gone', operator: 'nope', value: 1 },
+							],
+						},
+					],
+				},
+			] );
+			const { result, rerender } = renderHook(
+				( { view } ) => useCollectionRows( 7, view, baseFields ),
+				{ initialProps: { view: { type, page: 1, perPage: 25 } } }
+			);
+			for ( const view of views ) {
+				rerender( { view: { type, page: 1, perPage: 25, ...view } } );
+			}
+			await waitFor( () =>
+				expect( result.current.hasResolved ).toBe( true )
+			);
+
+			expect( apiFetch ).toHaveBeenCalledTimes( views.length + 1 );
+			for ( const [ { path } ] of apiFetch.mock.calls ) {
+				expect( path ).toContain( 'page=1&per_page=25' );
+			}
+		}
+	);
 
 	it( 'does not refetch rows when the schema gains a scalar field', async () => {
 		const view = { type: 'table', filters: [], page: 1, perPage: 25 };
@@ -1095,50 +809,6 @@ describe( 'useCollectionRows', () => {
 
 		await new Promise( ( r ) => setTimeout( r, 30 ) );
 		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
-	} );
-
-	it( 'refetches when schema capabilities change the query plan', async () => {
-		const view = {
-			type: 'table',
-			filters: [],
-			sort: { field: 'field-10', direction: 'asc' },
-			page: 1,
-			perPage: 25,
-		};
-		const unsupportedSortFields = [
-			{
-				id: 'field-10',
-				recordId: 10,
-				cortextType: 'relation',
-				sortable: false,
-				filterable: false,
-				operators: [],
-			},
-		];
-		const supportedSortFields = [
-			{
-				id: 'field-10',
-				recordId: 10,
-				cortextType: 'text',
-				sortable: true,
-				filterable: true,
-				operators: textOperators,
-			},
-		];
-
-		const { rerender, result } = renderHook(
-			( { fields } ) => useCollectionRows( 7, view, fields ),
-			{ initialProps: { fields: unsupportedSortFields } }
-		);
-
-		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 1 ) );
-		expect( result.current.queryMode ).toBe( 'client' );
-
-		rerender( { fields: supportedSortFields } );
-
-		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 2 ) );
-		expect( result.current.queryMode ).toBe( 'server' );
-		expect( lastRequestPath() ).toContain( 'sort[field]=field-10' );
 	} );
 
 	it( 'refetches rows when a global row invalidation event fires', async () => {
@@ -1372,24 +1042,15 @@ describe( 'useCollectionRows', () => {
 		expect( missingArgs[ 'fields[0]' ] ).toBeUndefined();
 	} );
 
-	it( 'does not project client mode requests because local filters need every column', () => {
-		const plan = buildQueryPlan(
+	it( 'asks for every property for a layout that shows every row', () => {
+		const args = buildQueryArgs(
 			7,
-			{
-				fields: [ 'title', 'field-10' ],
-				filters: [
-					{
-						field: 'field-30',
-						operator: 'contains',
-						value: 'unsupported',
-					},
-				],
-			},
-			baseFields
+			{ fields: [ 'title', 'field-10' ] },
+			baseFields,
+			{ loadAll: true }
 		);
 
-		expect( plan.mode ).toBe( 'client' );
-		expect( plan.args[ 'fields[0]' ] ).toBeUndefined();
+		expect( args[ 'fields[0]' ] ).toBeUndefined();
 	} );
 
 	it( 'marks direct editor row query args with edit context', () => {
@@ -1545,29 +1206,15 @@ describe( 'useCollectionRows', () => {
 		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
 	} );
 
-	it( 'reads the top level when the view nests sub-items, in either mode', () => {
-		const serverPlan = buildQueryPlan(
-			7,
-			{ type: 'table', page: 2, perPage: 25 },
-			baseFields,
-			{ topLevel: true }
-		);
-		const clientPlan = buildQueryPlan(
-			7,
-			{
-				type: 'table',
-				sort: { field: 'field-30', direction: 'asc' },
-			},
-			baseFields,
-			{ topLevel: true }
-		);
-		const flatPlan = buildQueryPlan( 7, { type: 'table' }, baseFields );
+	it( 'reads the top level when the view nests sub-items', () => {
+		const view = { type: 'table', page: 2, perPage: 25 };
 
-		expect( serverPlan.mode ).toBe( 'server' );
-		expect( serverPlan.args.parent ).toBe( 0 );
-		expect( clientPlan.mode ).toBe( 'client' );
-		expect( clientPlan.args.parent ).toBe( 0 );
-		expect( 'parent' in flatPlan.args ).toBe( false );
+		expect(
+			buildQueryArgs( 7, view, baseFields, { topLevel: true } ).parent
+		).toBe( 0 );
+		expect( 'parent' in buildQueryArgs( 7, view, baseFields ) ).toBe(
+			false
+		);
 	} );
 
 	it( 'counts each read that lands and gives the request it made', async () => {

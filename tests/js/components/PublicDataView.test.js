@@ -3,8 +3,6 @@ import { DataViews as mockDataViews } from '@wordpress/dataviews/wp';
 
 import { DEFAULT_GRID_PREVIEW_SIZE } from '../../../src/components/dataViewAdapter';
 
-const mockFilterSortAndPaginate = jest.fn();
-
 jest.mock( '@wordpress/dataviews/wp', () => {
 	const MockDataViews = jest.fn( ( { data = [], children } ) => (
 		<div data-testid="dataviews">
@@ -19,8 +17,6 @@ jest.mock( '@wordpress/dataviews/wp', () => {
 
 	return {
 		DataViews: MockDataViews,
-		filterSortAndPaginate: ( ...args ) =>
-			mockFilterSortAndPaginate( ...args ),
 	};
 } );
 
@@ -126,11 +122,6 @@ function renderPublicDataView( view, rowsInit = { mode: 'all' } ) {
 beforeEach( () => {
 	mockDataViews.mockClear();
 	mockDataViews.mockImplementation( defaultDataViewsImplementation );
-	mockFilterSortAndPaginate.mockReset();
-	mockFilterSortAndPaginate.mockImplementation( ( data ) => ( {
-		data: Array.isArray( data ) ? data : [],
-		paginationInfo: { totalItems: data?.length ?? 0, totalPages: 1 },
-	} ) );
 	usePublicRows.mockReset();
 	usePublicRows.mockReturnValue( {
 		data: rows,
@@ -270,7 +261,6 @@ describe( 'PublicDataView', () => {
 		);
 
 		expect( usePublicRows ).toHaveBeenLastCalledWith( rowsInit, 1 );
-		expect( mockFilterSortAndPaginate ).not.toHaveBeenCalled();
 		const props = mockDataViews.mock.calls.at( -1 )[ 0 ];
 		expect( props.data ).toBe( rows );
 		expect( props.paginationInfo ).toEqual( {
@@ -482,11 +472,6 @@ describe( 'PublicDataView', () => {
 			perPage: 25,
 		} );
 
-		expect( mockFilterSortAndPaginate ).toHaveBeenCalledWith(
-			rows,
-			expect.objectContaining( { sort: null } ),
-			expect.any( Array )
-		);
 		expect(
 			mockDataViews.mock.calls
 				.at( -1 )[ 0 ]
@@ -494,7 +479,7 @@ describe( 'PublicDataView', () => {
 		).toEqual( [ 'Gamma Manual', 'Alpha Manual', 'Beta Manual' ] );
 	} );
 
-	it( 'passes migrated grouping to the public client pipeline', () => {
+	it( 'passes migrated grouping to DataViews', () => {
 		renderPublicDataView( {
 			type: 'grid',
 			fields: [ 'title', 'field-11' ],
@@ -505,7 +490,7 @@ describe( 'PublicDataView', () => {
 			perPage: 2,
 		} );
 
-		const queryView = mockFilterSortAndPaginate.mock.calls.at( -1 )[ 1 ];
+		const queryView = mockDataViews.mock.calls.at( -1 )[ 0 ].view;
 		expect( queryView.groupBy ).toEqual( {
 			field: 'group-bucket:field-11',
 			direction: 'asc',
@@ -513,7 +498,7 @@ describe( 'PublicDataView', () => {
 		expect( queryView.groupByField ).toBeUndefined();
 	} );
 
-	it( 'keeps supported public sort for REST and disables local sorting', () => {
+	it( 'shows the sort of a view and leaves its order to the server', () => {
 		usePublicRows.mockReturnValue( {
 			data: [
 				{
@@ -545,11 +530,9 @@ describe( 'PublicDataView', () => {
 			filters: [],
 		} );
 
-		expect( mockFilterSortAndPaginate ).toHaveBeenCalledWith(
-			expect.any( Array ),
-			expect.objectContaining( { sort: null } ),
-			expect.any( Array )
-		);
+		expect(
+			mockDataViews.mock.calls.at( -1 )[ 0 ].data.map( ( { id } ) => id )
+		).toEqual( [ 20, 21 ] );
 		expect( mockDataViews.mock.calls.at( -1 )[ 0 ].view.sort ).toEqual( {
 			field: 'field-33',
 			direction: 'asc',

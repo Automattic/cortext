@@ -10,7 +10,6 @@ import { __ } from '@wordpress/i18n';
 
 import { dataViewsFilterByForType, elementsFromOptions } from './fieldMapping';
 import { STATUS_GROUPS } from './statusGroups';
-import { sortByDateRangeStart } from '../utils/dateRange';
 import { formatDisplay } from '../utils/formatDisplay';
 import { placeDetails } from '../utils/place';
 import { showsUrlTitle, urlTitleFromMeta } from '../utils/urlLabel';
@@ -375,7 +374,6 @@ function mapPublicField( fieldDef ) {
 			return {
 				...base,
 				type: 'datetime',
-				sort: sortByDateRangeStart,
 			};
 		case 'checkbox':
 			return {

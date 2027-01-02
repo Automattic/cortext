@@ -666,10 +666,11 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		$this->assertSame( "custom_column, {$wpdb->posts}.ID", $unchanged['groupby'] );
 	}
 
-	public function test_rejects_rollup_sort(): void {
+	public function test_rejects_a_sort_by_a_rollup_that_lists_values(): void {
 		$collection_id = $this->create_collection_with_slug( 'Rollup sort', 'rows-roll-sort' );
 		$field_id      = $this->create_collection_field( $collection_id, 'Rollup', 'rollup' );
 		$query         = new RowsFilterQuery();
+		update_post_meta( $field_id, 'rollup_aggregator', 'show_original' );
 
 		$result = $query->validate_sort(
 			array(
@@ -952,19 +953,6 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		}
 		update_post_meta( $field_id, 'options', (string) wp_json_encode( $options ) );
 		return $field_id;
-	}
-
-	public function test_person_sort_uses_each_rows_first_name_once(): void {
-		global $wpdb;
-		$collection_id = $this->create_collection_with_slug( 'Person order', 'rows-person-order' );
-		$field_id      = $this->create_collection_field( $collection_id, 'Owner', 'person' );
-
-		$orderby = $this->sort_desc_orderby( $collection_id, $field_id );
-
-		$this->assertStringContainsString( 'MIN(cortext_sort_user.display_name)', $orderby );
-		$this->assertStringContainsString( "meta_key = 'field-{$field_id}'", $orderby );
-		$this->assertStringContainsString( 'IS NULL THEN 1 ELSE 0 END ASC', $orderby );
-		$this->assertStringEndsWith( "DESC, {$wpdb->posts}.ID ASC", $orderby );
 	}
 
 	private function create_select_with_options( int $collection_id ): int {

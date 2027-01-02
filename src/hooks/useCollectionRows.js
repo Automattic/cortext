@@ -7,8 +7,7 @@ import { filesFieldIdFromPreview } from '../components/fields/filesPreviewIds';
 import { useCollectionRowsInvalidation } from './rowInvalidation';
 import { fetchRemainingRows } from './fetchRemainingRows';
 import useSiteDay from './useSiteDay';
-import { isGroupableField } from '../utils/groupBuckets';
-import { hasUsableFilterValue } from '../utils/filterConditions';
+import { usableFilters } from '../utils/filterTree';
 import { hasRelativeDates } from '../utils/relativeDates';
 import { sortFromList, sortList } from '../utils/viewSorts';
 
@@ -16,28 +15,11 @@ import { sortFromList, sortList } from '../utils/viewSorts';
 // `/cortext/v1/rows`, outside core-data, so this hook manages its own fetch
 // state, exposes a manual refresh() handle, and patches rows from saves.
 
-const CLIENT_PER_PAGE = 100;
+const MAX_PER_PAGE = 100;
+// The most the server gives at once. Each request repeats the view's search,
+// filters and sorts, so fewer of them load a big board sooner.
+const LOAD_ALL_PER_PAGE = 200;
 const MANUAL_SORT_ID = 'manual';
-
-function serverFieldInfo( field ) {
-	return {
-		filterable: field.filterable === true,
-		sortable: field.sortable === true,
-		type:
-			field.cortextFilterType ??
-			field.cortextQueryType ??
-			field.cortextFieldType ??
-			field.cortextType ??
-			field.type,
-		operators: Array.isArray( field.operators )
-			? field.operators
-			: undefined,
-	};
-}
-
-function fieldInfoMap( fields = [] ) {
-	return new Map( fields.map( ( f ) => [ f.id, serverFieldInfo( f ) ] ) );
-}
 
 function pageNumber( value, fallback = 1 ) {
 	const number = Number( value );
@@ -51,257 +33,32 @@ function perPageNumber( value, fallback = 25 ) {
 	if ( ! Number.isFinite( number ) || number < 1 ) {
 		return fallback;
 	}
-	return Math.min( 100, Math.floor( number ) );
+	return Math.min( MAX_PER_PAGE, Math.floor( number ) );
 }
 
-function isServerSupportedSort( sort, fieldInfo ) {
-	return sortList( sort ).every(
-		( { field } ) =>
-			field === MANUAL_SORT_ID ||
-			fieldInfo.get( field )?.sortable === true
+// What the server reads from the view: its sorts, filters and grouping. It
+// leaves out what a property can't do anymore, and still runs a filter from
+// before its property changed type.
+function savedView( view, { grouped } ) {
+	const sorts = sortList( view?.sort ).filter(
+		( { field } ) => field !== MANUAL_SORT_ID
 	);
-}
-
-// A grouped view needs its rows group by group, or DataViews opens a group
-// each time a new value shows up in the page.
-function isServerSupportedGroup( groupBy, fields ) {
-	return (
-		! groupBy?.field ||
-		isGroupableField( fields.find( ( { id } ) => id === groupBy.field ) )
-	);
-}
-
-function addGroupArgs( args, groupBy ) {
-	if ( ! groupBy?.field ) {
-		return;
-	}
-	args[ 'group[field]' ] = groupBy.field;
-	args[ 'group[direction]' ] = groupBy.direction === 'desc' ? 'desc' : 'asc';
-	if ( groupBy.granularity ) {
-		args[ 'group[granularity]' ] = groupBy.granularity;
-	}
-	Object.entries( groupBy.range ?? {} ).forEach( ( [ key, number ] ) => {
-		args[ `group[range][${ key }]` ] = number;
-	} );
-}
-
-function viewForServer( view ) {
-	if ( view?.sort?.field !== MANUAL_SORT_ID ) {
-		return view;
-	}
-	return { ...( view ?? {} ), sort: null };
-}
-
-function filterInfo( filter, fieldInfo ) {
-	return filter?.field ? fieldInfo.get( filter.field ) : undefined;
-}
-
-function booleanFilterValue( value ) {
-	if ( value === true || value === 1 ) {
-		return true;
-	}
-	if ( value === false || value === 0 || value === '' ) {
-		return false;
-	}
-	if ( typeof value !== 'string' ) {
-		return undefined;
-	}
-
-	const normalized = value.trim().toLowerCase();
-	if ( [ '1', 'true', 'yes', 'on' ].includes( normalized ) ) {
-		return true;
-	}
-	if ( [ '0', 'false', 'no', 'off' ].includes( normalized ) ) {
-		return false;
-	}
-	return undefined;
-}
-
-function normalizeFilterForServer( filter, fieldInfo ) {
-	const info = filterInfo( filter, fieldInfo );
-	if (
-		( info?.type === 'select' ||
-			info?.type === 'multiselect' ||
-			info?.type === 'person' ) &&
-		( filter?.operator === 'isAny' || filter?.operator === 'isNone' ) &&
-		filter.value !== undefined &&
-		! Array.isArray( filter.value )
-	) {
-		return { ...filter, value: [ filter.value ] };
-	}
-
-	if (
-		info?.type === 'select' &&
-		( filter?.operator === 'is' || filter?.operator === 'isNot' ) &&
-		Array.isArray( filter.value ) &&
-		filter.value.length === 1
-	) {
-		return { ...filter, value: filter.value[ 0 ] };
-	}
-
-	if (
-		info?.type !== 'checkbox' ||
-		( filter?.operator !== 'is' && filter?.operator !== 'isNot' )
-	) {
-		return filter;
-	}
-
-	const value = booleanFilterValue( filter.value );
-	if ( value === undefined ) {
-		return filter;
-	}
-
-	const checked = filter.operator === 'is' ? value : ! value;
-	const { value: _value, ...normalized } = filter;
+	const filters = usableFilters( view?.filters );
 	return {
-		...normalized,
-		operator: checked ? 'isChecked' : 'isUnchecked',
+		...( sorts.length > 0 ? { sort: sortFromList( sorts ) } : {} ),
+		...( grouped && view?.groupBy?.field
+			? {
+					groupBy: {
+						field: view.groupBy.field,
+						direction:
+							view.groupBy.direction === 'desc' ? 'desc' : 'asc',
+						granularity: view.groupBy.granularity,
+						range: view.groupBy.range,
+					},
+			  }
+			: {} ),
+		...( filters.length > 0 ? { filters } : {} ),
 	};
-}
-
-function leafFilterResult( filter, fieldInfo ) {
-	const info = filterInfo( filter, fieldInfo );
-	if (
-		! info?.filterable ||
-		! filter?.operator ||
-		! Array.isArray( info.operators ) ||
-		! info.operators.includes( filter.operator )
-	) {
-		return { node: null, hasUnsupported: true };
-	}
-
-	if ( ! hasUsableFilterValue( filter ) ) {
-		return { node: null, hasUnsupported: false };
-	}
-
-	return { node: filter, hasUnsupported: false };
-}
-
-function serverFilterNode( filter, fieldInfo ) {
-	if ( ! filter || typeof filter !== 'object' ) {
-		return { node: null, hasUnsupported: true };
-	}
-
-	const isGroup = Boolean( filter.relation || filter.filters );
-	if ( ! isGroup ) {
-		const normalized = normalizeFilterForServer( filter, fieldInfo );
-		return leafFilterResult( normalized, fieldInfo );
-	}
-
-	const relation = String( filter.relation ?? 'AND' ).toUpperCase();
-	if ( relation !== 'AND' && relation !== 'OR' ) {
-		return { node: null, hasUnsupported: true };
-	}
-	if ( ! Array.isArray( filter.filters ) || filter.filters.length === 0 ) {
-		return { node: null, hasUnsupported: true };
-	}
-
-	const children = [];
-	let hasUnsupported = false;
-	for ( const child of filter.filters ) {
-		const result = serverFilterNode( child, fieldInfo );
-		if ( result.node ) {
-			children.push( result.node );
-		}
-		if ( result.hasUnsupported ) {
-			hasUnsupported = true;
-		}
-	}
-
-	// DataViews' final client pass only understands flat leaf filters.
-	// Forward grouped filters only when the whole tree can run server-side.
-	if ( hasUnsupported ) {
-		return { node: null, hasUnsupported: true };
-	}
-	// Conditions without a value yet don't count, in either kind of group.
-	if ( children.length === 0 ) {
-		return { node: null, hasUnsupported: false };
-	}
-	return {
-		node: { relation, filters: children },
-		hasUnsupported: false,
-	};
-}
-
-function serverFilterResult( filters, fieldInfo ) {
-	if ( ! Array.isArray( filters ) ) {
-		return { filters: [], hasUnsupported: false };
-	}
-
-	const supported = [];
-	let hasUnsupported = false;
-	for ( const filter of filters ) {
-		const result = serverFilterNode( filter, fieldInfo );
-		if ( result.node ) {
-			supported.push( result.node );
-		}
-		if ( result.hasUnsupported ) {
-			hasUnsupported = true;
-		}
-	}
-	return { filters: supported, hasUnsupported };
-}
-
-function addValueArgs( args, prefix, value ) {
-	if ( value === undefined ) {
-		return;
-	}
-	if ( Array.isArray( value ) ) {
-		value.forEach( ( item, i ) => {
-			args[ `${ prefix }[value][${ i }]` ] = item;
-		} );
-		return;
-	}
-	args[ `${ prefix }[value]` ] = value;
-}
-
-function addFilterArgs( args, prefix, filter ) {
-	if ( filter.relation && Array.isArray( filter.filters ) ) {
-		args[ `${ prefix }[relation]` ] = filter.relation;
-		filter.filters.forEach( ( child, i ) => {
-			addFilterArgs( args, `${ prefix }[filters][${ i }]`, child );
-		} );
-		return;
-	}
-
-	args[ `${ prefix }[field]` ] = filter.field;
-	args[ `${ prefix }[operator]` ] = filter.operator;
-	addValueArgs( args, prefix, filter.value );
-}
-
-function buildClientQueryArgs( collectionId, filters, groupBy ) {
-	const args = {
-		trait: collectionId,
-		context: 'edit',
-		page: 1,
-		per_page: CLIENT_PER_PAGE,
-	};
-	filters.forEach( ( filter, i ) => {
-		addFilterArgs( args, `filters[${ i }]`, filter );
-	} );
-	addGroupArgs( args, groupBy );
-	return args;
-}
-
-export function buildQueryArgs( collectionId, view, fields = [] ) {
-	const fieldInfo = fieldInfoMap( fields );
-	const serverView = { ...( view ?? {} ) };
-	if ( ! isServerSupportedSort( view?.sort, fieldInfo ) ) {
-		serverView.sort = sortFromList(
-			sortList( view.sort ).filter( ( entry ) =>
-				isServerSupportedSort( entry, fieldInfo )
-			)
-		);
-	}
-	if ( ! isServerSupportedGroup( view?.groupBy, fields ) ) {
-		serverView.groupBy = null;
-	}
-	return buildServerQueryArgs(
-		collectionId,
-		viewForServer( serverView ),
-		serverFilterResult( view?.filters, fieldInfo ).filters,
-		fields
-	);
 }
 
 // Builds the fields[] projection for the server. Return null when sending it
@@ -342,35 +99,40 @@ function projectedFields( view, fields ) {
 	return [ ...requested ].sort();
 }
 
-function buildServerQueryArgs( collectionId, view, filters = [], fields = [] ) {
+/**
+ * The rows request of a view. The server searches, filters, sorts, groups
+ * and pages, so the browser never needs a whole collection to show a part.
+ *
+ * @param {number}   collectionId       Collection.
+ * @param {Object}   view               View, reconciled with `fields`.
+ * @param {Object[]} [fields]           Fields as DataViews takes them.
+ * @param {Object}   [options]
+ * @param {boolean}  [options.loadAll]  Whether the layout shows every row at
+ *                                      once and groups them itself, as boards
+ *                                      and calendars do.
+ * @param {boolean}  [options.topLevel] Whether sub-items are read apart. A
+ *                                      collection without them ignores it.
+ * @return {Object} Arguments of the rows endpoint.
+ */
+export function buildQueryArgs(
+	collectionId,
+	view,
+	fields = [],
+	{ loadAll = false, topLevel = false } = {}
+) {
+	const saved = savedView( view, { grouped: ! loadAll } );
 	const args = {
 		trait: collectionId,
 		context: 'edit',
-		page: pageNumber( view?.page ),
-		per_page: perPageNumber( view?.perPage ),
+		page: loadAll ? 1 : pageNumber( view?.page ),
+		per_page: loadAll ? LOAD_ALL_PER_PAGE : perPageNumber( view?.perPage ),
+		...( topLevel ? { parent: 0 } : {} ),
+		...( view?.search ? { search: view.search } : {} ),
+		...( Object.keys( saved ).length > 0 ? { view: saved } : {} ),
 	};
-
-	if ( view?.search ) {
-		args.search = view.search;
+	if ( loadAll ) {
+		return args;
 	}
-
-	if ( view?.sort?.field ) {
-		args[ 'sort[field]' ] = view.sort.field;
-		args[ 'sort[direction]' ] =
-			view.sort.direction === 'desc' ? 'desc' : 'asc';
-		sortList( view.sort )
-			.slice( 1 )
-			.forEach( ( { field, direction }, i ) => {
-				args[ `sort[then][${ i }][field]` ] = field;
-				args[ `sort[then][${ i }][direction]` ] = direction;
-			} );
-	}
-
-	addGroupArgs( args, view?.groupBy );
-
-	filters.forEach( ( filter, i ) => {
-		addFilterArgs( args, `filters[${ i }]`, filter );
-	} );
 
 	const projection = projectedFields( view, fields );
 	if ( projection ) {
@@ -425,7 +187,6 @@ function isNewFieldProjectionExpansion( previous, next ) {
 	if (
 		! previous ||
 		previous.collectionId !== next.collectionId ||
-		previous.mode !== next.mode ||
 		previous.refreshKey !== next.refreshKey ||
 		! sameArgsExceptProjection( previous.args, next.args )
 	) {
@@ -454,58 +215,6 @@ function isNewFieldProjectionExpansion( previous, next ) {
 	return addedProjectionIds.every(
 		( id ) => /^field-/.test( id ) && ! previousFieldIds.has( id )
 	);
-}
-
-export function buildQueryPlan(
-	collectionId,
-	view,
-	fields = [],
-	options = {}
-) {
-	const fieldInfo = fieldInfoMap( fields );
-	const filterResult = serverFilterResult( view?.filters, fieldInfo );
-	const hasServerGroups = isServerSupportedGroup( view?.groupBy, fields );
-	const canUseServer =
-		! options.forceClient &&
-		isServerSupportedSort( view?.sort, fieldInfo ) &&
-		hasServerGroups &&
-		! filterResult.hasUnsupported;
-
-	// A view that nests sub-items reads its top level here, and each open
-	// row's sub-items apart. A collection without sub-items ignores it.
-	const level = options.topLevel ? { parent: 0 } : {};
-
-	if ( ! canUseServer ) {
-		return {
-			mode: 'client',
-			isFilteredByServer: ! filterResult.hasUnsupported,
-			args: {
-				...buildClientQueryArgs(
-					collectionId,
-					filterResult.hasUnsupported ? [] : filterResult.filters,
-					// A board and a calendar make groups of their own.
-					hasServerGroups && ! options.forceClient
-						? view?.groupBy
-						: null
-				),
-				...level,
-			},
-		};
-	}
-
-	return {
-		mode: 'server',
-		isFilteredByServer: true,
-		args: {
-			...buildServerQueryArgs(
-				collectionId,
-				viewForServer( view ),
-				filterResult.filters,
-				fields
-			),
-			...level,
-		},
-	};
 }
 
 function totalPagesNumber( value ) {
@@ -587,14 +296,12 @@ export default function useCollectionRows(
 		hasRelativeDates( view?.filters ) ||
 			view?.groupBy?.granularity === 'relative'
 	);
-	const queryPlan = collectionId
-		? buildQueryPlan( collectionId, view, fields, options )
+	const loadAll = options.loadAll === true;
+	const queryArgs = collectionId
+		? buildQueryArgs( collectionId, view, fields, options )
 		: null;
-	const queryKey = collectionId
-		? JSON.stringify( {
-				args: queryPlan.args,
-				mode: queryPlan.mode,
-		  } )
+	const queryKey = queryArgs
+		? JSON.stringify( { args: queryArgs, loadAll } )
 		: null;
 
 	// tech-debt.md#td-rows-not-in-core-data: collection queries bypass core-data,
@@ -663,11 +370,9 @@ export default function useCollectionRows(
 			return undefined;
 		}
 
-		const activeQueryPlan = queryPlan;
 		const nextSnapshot = {
 			collectionId,
-			mode: activeQueryPlan.mode,
-			args: activeQueryPlan.args,
+			args: queryArgs,
 			fieldIds: customSchemaFieldIds( fields ),
 			refreshKey: `${ refreshKey } ${ day }`,
 		};
@@ -704,20 +409,19 @@ export default function useCollectionRows(
 
 		async function loadRows() {
 			try {
-				const firstPage = await fetchRowsPage( activeQueryPlan.args );
+				const firstPage = await fetchRowsPage( queryArgs );
 				if ( requestId !== requestIdRef.current ) {
 					return;
 				}
 
 				let body = firstPage;
-				if ( activeQueryPlan.mode === 'client' ) {
+				if ( loadAll ) {
 					const totalPages = totalPagesNumber( firstPage.totalPages );
 					const rows = Array.isArray( firstPage.rows )
 						? [ ...firstPage.rows ]
 						: [];
 					const remainingRows = await fetchRemainingRows(
-						( page ) =>
-							fetchRowsPage( { ...activeQueryPlan.args, page } ),
+						( page ) => fetchRowsPage( { ...queryArgs, page } ),
 						totalPages,
 						() => requestId === requestIdRef.current
 					);
@@ -734,7 +438,7 @@ export default function useCollectionRows(
 					( patch ) => patch.seq > patchSeqAtStart
 				);
 				const rows = Array.isArray( body.rows ) ? body.rows : [];
-				const requestedPage = pageNumber( activeQueryPlan.args.page );
+				const requestedPage = pageNumber( queryArgs.page );
 				loadedQueryKeyRef.current = queryKey;
 				setState( ( prev ) => ( {
 					data: withRowsPatchedSince(
@@ -756,9 +460,7 @@ export default function useCollectionRows(
 					// A page past the end comes back empty, for example after
 					// its last row moved to Trash.
 					lastValidPage:
-						activeQueryPlan.mode === 'server' &&
-						rows.length === 0 &&
-						requestedPage > 1
+						rows.length === 0 && requestedPage > 1
 							? Math.min(
 									requestedPage - 1,
 									totalPagesNumber( body.totalPages )
@@ -809,8 +511,6 @@ export default function useCollectionRows(
 		refresh,
 		mutateRows,
 		patchRow,
-		queryMode: queryPlan?.mode ?? 'client',
-		isFilteredByServer: queryPlan?.isFilteredByServer ?? false,
-		queryArgs: queryPlan?.args ?? null,
+		queryArgs,
 	};
 }

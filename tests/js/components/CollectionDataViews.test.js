@@ -222,7 +222,6 @@ function collectionRowsState( overrides = {} ) {
 		refresh: jest.fn(),
 		mutateRows: jest.fn(),
 		patchRow: jest.fn(),
-		queryMode: 'server',
 		...overrides,
 	};
 }
@@ -1774,27 +1773,25 @@ describe( 'CollectionDataViews with DataViews 18', () => {
 		expect( mockDataViewRowReorder ).not.toHaveBeenCalled();
 	} );
 
-	it( 'applies migrated grouping before client-side pagination', () => {
-		useCollectionRows.mockReturnValue(
-			collectionRowsState( {
-				data: groupedRows,
-				paginationInfo: { totalItems: 4, totalPages: 2 },
-				queryMode: 'client',
-			} )
-		);
+	it.each( [
+		[ 'table', false ],
+		[ 'grid', false ],
+		[ 'list', false ],
+		[ 'board', true ],
+	] )( 'a %s loads every document: %s', ( type, loadAll ) => {
+		useCollectionRows.mockReturnValue( collectionRowsState() );
 
 		render(
 			<CollectionDataViews
 				collectionId={ 7 }
-				view={ { ...legacyGroupedGridView, perPage: 2 } }
+				view={ { ...tableView, type } }
 				onChangeView={ jest.fn() }
 			/>
 		);
 
-		expect(
-			mockDataViews.mock.calls.at( -1 )[ 0 ].data.map( ( row ) => row.id )
-		).toEqual( [ 2, 4 ] );
-		expect( mockDataViewRowReorder ).not.toHaveBeenCalled();
+		expect( useCollectionRows.mock.calls.at( -1 )[ 3 ].loadAll ).toBe(
+			loadAll
+		);
 	} );
 
 	it( 'scrolls the DataViews layout to reveal system fields', () => {

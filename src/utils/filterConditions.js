@@ -71,13 +71,11 @@ export function hasUsableFilterValue( filter ) {
 		);
 	}
 	if ( operator === 'isAny' || operator === 'isNone' ) {
-		return Array.isArray( filter.value ) && filter.value.length > 0;
+		// Older views save a single choice without its list.
+		return [ filter.value ?? [] ].flat().length > 0;
 	}
-	return (
-		filter?.value !== undefined &&
-		filter.value !== null &&
-		! Array.isArray( filter.value )
-	);
+	const [ value, ...more ] = [ filter?.value ].flat();
+	return value !== undefined && value !== null && more.length === 0;
 }
 
 export function filterFieldType( field ) {
