@@ -202,7 +202,8 @@ describe( 'useDeleteField', () => {
 			'postType',
 			'crtxt_field',
 			42,
-			{ force: true }
+			{ force: true },
+			{ throwOnError: true }
 		);
 		expect( mockDispatch.invalidateResolution ).toHaveBeenCalledWith(
 			'getEntityRecord',
@@ -210,19 +211,16 @@ describe( 'useDeleteField', () => {
 		);
 	} );
 
-	it( 'surfaces a delete failure when deleteEntityRecord returns falsy', async () => {
-		mockDispatch.deleteEntityRecord.mockResolvedValueOnce( undefined );
+	it( 'says why the server refused to delete it', async () => {
+		const refused = { code: 'rest_cannot_delete' };
+		mockDispatch.deleteEntityRecord.mockRejectedValueOnce( refused );
 
 		const { result } = renderHook( () => useDeleteField( 5 ) );
 		await act( async () => {
-			await expect( result.current.run( 42 ) ).rejects.toThrow(
-				'cortext_delete_failed'
-			);
+			await expect( result.current.run( 42 ) ).rejects.toBe( refused );
 		} );
 
-		expect( result.current.error ).toEqual(
-			new Error( 'cortext_delete_failed' )
-		);
+		expect( result.current.error ).toBe( refused );
 		expect( mockDispatch.invalidateResolution ).not.toHaveBeenCalled();
 	} );
 } );

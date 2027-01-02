@@ -1,8 +1,15 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from '@testing-library/react';
 import { DataViewsContext } from '@wordpress/dataviews/wp';
 
 const mockDeleteFieldRun = jest.fn();
 const mockDuplicateFieldRun = jest.fn();
+const mockFieldDependentsRun = jest.fn();
 const mockFlushFieldRecord = jest.fn();
 const mockUpdateFieldOptionsRun = jest.fn();
 const mockUpdateFormulaRun = jest.fn();
@@ -27,6 +34,7 @@ jest.mock( '@wordpress/components', () => {
 				onClick,
 				size,
 				variant,
+				__next40pxDefaultSize,
 				...rest
 			},
 			ref
@@ -138,7 +146,23 @@ jest.mock( '@wordpress/components', () => {
 		VisuallyHidden: ( { children } ) =>
 			createElement( 'span', null, children ),
 		privateApis: {},
-		__experimentalConfirmDialog: Passthrough,
+		Modal: Passthrough,
+		__experimentalHStack: Passthrough,
+		__experimentalConfirmDialog: ( {
+			children,
+			confirmButtonText,
+			onConfirm,
+		} ) =>
+			createElement(
+				'div',
+				null,
+				children,
+				createElement(
+					Button,
+					{ onClick: onConfirm },
+					confirmButtonText
+				)
+			),
 		__experimentalNumberControl: TextControl,
 	};
 } );
@@ -234,6 +258,7 @@ jest.mock( '../../../../src/hooks/useFieldMutations', () => ( {
 	} ),
 	useDeleteField: () => ( { run: mockDeleteFieldRun } ),
 	useDuplicateField: () => ( { run: mockDuplicateFieldRun } ),
+	useFieldDependents: () => ( { run: mockFieldDependentsRun } ),
 	useFlushFieldRecord: () => mockFlushFieldRecord,
 	useOptionUsage: () => ( { run: jest.fn().mockResolvedValue( 0 ) } ),
 	useUpdateFieldOptions: () => ( {
@@ -794,79 +819,124 @@ describe( 'ColumnHeaderActions', () => {
 		expect( mockDuplicateFieldRun ).toHaveBeenCalledWith( 77 );
 	} );
 
-	it( 'shows the rollup cascade warning when deleting a source field', async () => {
-		useCollectionFieldsContext.mockReturnValue( {
-			fields: [
+	describe( 'the question before deleting', () => {
+		const albums = { id: 5, title: 'Albums' };
+		const labels = { id: 6, title: 'Labels' };
+
+		async function askToDelete( dependents ) {
+			mockFieldDependentsRun.mockImplementation( dependents );
+			useCollectionFieldsContext.mockReturnValue( {
+				fields: [
+					{
+						id: 'field-77',
+						recordId: 77,
+						label: 'Label',
+						cortextType: 'relation',
+					},
+				],
+			} );
+			render( <Harness collectionId={ 5 } recordId={ 77 } /> );
+			const deleteItem = await screen.findByRole( 'button', {
+				name: 'Delete…',
+			} );
+			await act( async () => {
+				fireEvent.click( deleteItem );
+			} );
+			expect( mockFieldDependentsRun ).toHaveBeenCalledWith( 77 );
+		}
+
+		it( 'names what goes in both collections', async () => {
+			await askToDelete( async () => [
 				{
-					id: 'field-77',
-					recordId: 77,
-					label: 'Invoices',
-					cortextType: 'relation',
+					type: 'relation',
+					id: 80,
+					title: 'Albums',
+					collection: labels,
 				},
 				{
-					id: 'field-88',
-					recordId: 88,
-					label: 'Invoice total',
-					cortextType: 'rollup',
-					rollupRelationFieldId: 77,
-					rollupTargetFieldId: 99,
+					type: 'rollup',
+					id: 81,
+					title: 'Album count',
+					collection: labels,
 				},
-			],
+				{
+					type: 'rollup',
+					id: 82,
+					title: 'Label city',
+					collection: albums,
+				},
+				{ type: 'formula', id: 83, title: 'Twice', collection: labels },
+			] );
+
+			expect(
+				await screen.findByText(
+					'This also deletes the property “Albums” in Labels, and its values.'
+				)
+			).toBeInTheDocument();
+			expect(
+				screen.getByText(
+					'This also deletes 2 rollups that use it: Album count (in Labels), Label city'
+				)
+			).toBeInTheDocument();
+			expect(
+				screen.getByText(
+					'This also deletes 1 formula that uses it: Twice (in Labels)'
+				)
+			).toBeInTheDocument();
 		} );
 
-		render( <Harness collectionId={ 5 } recordId={ 77 } /> );
+		it( "doesn't name a collection the person can't read", async () => {
+			await askToDelete( async () => [
+				{ type: 'relation' },
+				{ type: 'rollup' },
+			] );
 
-		fireEvent.click(
-			await screen.findByRole( 'button', { name: 'Delete…' } )
-		);
-
-		expect(
-			screen.getByText( 'This also deletes 1 rollup that uses it:', {
-				exact: false,
-			} )
-		).toBeInTheDocument();
-		expect( screen.getByText( /Invoice total/ ) ).toBeInTheDocument();
-	} );
-
-	it( 'shows the formula cascade warning when deleting a source field', async () => {
-		useCollectionFieldsContext.mockReturnValue( {
-			fields: [
-				{
-					id: 'field-77',
-					recordId: 77,
-					label: 'Score',
-					cortextType: 'number',
-				},
-				{
-					id: 'field-88',
-					recordId: 88,
-					label: 'Score plus tax',
-					cortextType: 'formula',
-					formulaDepFieldIds: [ 77 ],
-				},
-				{
-					id: 'field-99',
-					recordId: 99,
-					label: 'Score label',
-					cortextType: 'formula',
-					formulaDepFieldIds: [ 88 ],
-				},
-			],
+			expect(
+				await screen.findByText(
+					"This also deletes the linked property in a collection you don't have access to, and its values."
+				)
+			).toBeInTheDocument();
+			expect(
+				screen.getByText(
+					"This also deletes 1 rollup in a collection you don't have access to."
+				)
+			).toBeInTheDocument();
+			expect( screen.queryByText( /uses? it/ ) ).toBeNull();
 		} );
 
-		render( <Harness collectionId={ 5 } recordId={ 77 } /> );
+		it( "can't be answered until it knows what goes", async () => {
+			await askToDelete( () => Promise.reject( new Error( 'offline' ) ) );
 
-		fireEvent.click(
-			await screen.findByRole( 'button', { name: 'Delete…' } )
-		);
+			expect(
+				await screen.findByText( /Couldn't check what else/ )
+			).toBeInTheDocument();
+			expect( screen.queryByText( /Delete this property/ ) ).toBeNull();
+		} );
 
-		expect(
-			screen.getByText( 'This also deletes 2 formulas that use it:', {
-				exact: false,
-			} )
-		).toBeInTheDocument();
-		expect( screen.getByText( /Score plus tax/ ) ).toBeInTheDocument();
-		expect( screen.getByText( /Score label/ ) ).toBeInTheDocument();
+		it.each( [
+			[
+				{ code: 'rest_cannot_delete' },
+				"You can't delete this property because its linked property is in a collection you can't edit.",
+			],
+			[
+				{ code: 'fetch_error' },
+				"Couldn't delete this property. Try again.",
+			],
+		] )( "says why it couldn't be deleted: %o", async ( error, reason ) => {
+			mockDeleteFieldRun.mockRejectedValueOnce( error );
+			await askToDelete( async () => [ { type: 'relation' } ] );
+
+			fireEvent.click(
+				await screen.findByRole( 'button', { name: 'Delete' } )
+			);
+			expect( await screen.findByText( reason ) ).toBeInTheDocument();
+			expect( screen.queryByText( /Delete this property/ ) ).toBeNull();
+
+			fireEvent.click( screen.getByRole( 'button', { name: 'Close' } ) );
+			await waitFor( () =>
+				expect( screen.queryByText( reason ) ).toBeNull()
+			);
+		} );
 	} );
 
 	it( 'shows select field options in the shared field menu', async () => {
