@@ -5,6 +5,7 @@ import {
 	__experimentalText as Text,
 } from '@wordpress/components';
 
+import { againSummary } from './markdownReport';
 import { updateSummary } from './notionUpdateSummary';
 
 /**
@@ -161,7 +162,10 @@ export function ImportJobLine( { job } ) {
 
 		case 'done':
 			if ( job.updating ) {
-				line = updateSummary( job );
+				line =
+					job.source === 'markdown'
+						? againSummary( job )
+						: updateSummary( job );
 			} else if ( processed ) {
 				line = sprintf(
 					/* translators: %d: documents processed */

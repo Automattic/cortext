@@ -16,7 +16,7 @@ const EXPORTS_PATH = '/cortext/v1/notion/exports';
  * @param {Function} request Makes the request.
  * @return {Promise<Object>} Its response.
  */
-async function retrying( request ) {
+export async function retrying( request ) {
 	let failures = 0;
 	while ( true ) {
 		try {

@@ -15,14 +15,16 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
-import { chevronLeft, plugins, upload } from '@wordpress/icons';
+import { chevronLeft, page, plugins, upload } from '@wordpress/icons';
 
 import './ImportPane.scss';
 import Badge from './Badge';
 import ImportHistory from './ImportHistory';
+import MarkdownImport from './MarkdownImport';
 import NotionPicker from './NotionPicker';
 import NotionExportUpload from './NotionExportUpload';
 import useImportActivity from './useImportActivity';
+import useMarkdownImport from './useMarkdownImport';
 import { notesSummary } from './notionSkippedSummary';
 import { NotionConnectForm, NotionConnection } from './NotionConnect';
 import {
@@ -89,6 +91,14 @@ export default function ImportPane() {
 
 	// Bumped when an import stops, so the recent imports load again.
 	const [ historyKey, setHistoryKey ] = useState( 0 );
+	const refreshHistory = useCallback(
+		() => setHistoryKey( ( n ) => n + 1 ),
+		[]
+	);
+
+	// Here rather than in its screen, so it goes on while someone looks at
+	// another one.
+	const markdown = useMarkdownImport( activity, refreshHistory );
 
 	// Imports run one after another, so they don't compete for Notion's
 	// rate limit.
@@ -132,7 +142,6 @@ export default function ImportPane() {
 				notifySidebarTreeChanged();
 			};
 			let started = false;
-			const refreshHistory = () => setHistoryKey( ( n ) => n + 1 );
 
 			const run = () => {
 				updateItems( () => ( { status: 'running' } ) );
@@ -167,7 +176,7 @@ export default function ImportPane() {
 			};
 			queue.current = queue.current.then( run );
 		},
-		[ connectedAt, invalidateResolution, track, update ]
+		[ connectedAt, invalidateResolution, refreshHistory, track, update ]
 	);
 
 	const importPage = useCallback(
@@ -256,13 +265,28 @@ export default function ImportPane() {
 	const showForm = ! isConnected || isChangingToken;
 
 	// Where the pane is: the ways to import, or one of them. Until someone
-	// picks, a saved connection goes straight to Notion, even when its secret
-	// has to be pasted again.
+	// picks, an import of files that stopped halfway comes first, and then a
+	// saved connection goes straight to Notion, even when its secret has to be
+	// pasted again.
 	const [ picked, setPicked ] = useState( null );
 	let view = 'loading';
-	if ( connection !== null ) {
-		view = picked ?? ( isConnected || needsToken ? 'notion' : 'start' );
+	if ( picked ) {
+		view = picked;
+	} else if ( connection !== null && markdown.state.phase !== 'loading' ) {
+		if ( markdown.state.phase === 'paused' ) {
+			view = 'markdown';
+			// It stays there once the import goes on and isn't paused anymore.
+			setPicked( view );
+		} else {
+			view = isConnected || needsToken ? 'notion' : 'start';
+		}
 	}
+	const pick = ( source ) => {
+		if ( source === 'markdown' && markdown.state.phase === 'done' ) {
+			markdown.reset();
+		}
+		setPicked( source );
+	};
 
 	const history = (
 		<ImportHistory key="history" refreshKey={ historyKey } jobs={ jobs } />
@@ -310,19 +334,31 @@ export default function ImportPane() {
 					<Spinner />
 				</HStack>
 			) }
+			{ view === 'markdown' && (
+				<MarkdownImport
+					markdown={ markdown }
+					onNotionExport={ () => setPicked( 'notion-export' ) }
+				/>
+			) }
 			{ /* On the start screen it follows the ways to import; in a flow it
 			   comes first, since what's running matters more than what to pick
-			   next. Keyed in one list, so it keeps its state across screens. */ }
+			   next. Importing files shows its own progress and result instead.
+			   Keyed in one list, so it keeps its state across screens. */ }
 			{ view === 'start'
 				? [
 						<ImportSources
 							key="sources"
 							isConnected={ isConnected }
-							onPick={ ( source ) => setPicked( source ) }
+							isMarkdownOpen={
+								! [ 'idle', 'done' ].includes(
+									markdown.state.phase
+								)
+							}
+							onPick={ pick }
 						/>,
 						history,
 				  ]
-				: [ history ] }
+				: [ view !== 'markdown' && history ] }
 			{ view === 'notion' && needsToken && (
 				<Notice status="warning" isDismissible={ false }>
 					{ __(
@@ -355,12 +391,14 @@ export default function ImportPane() {
 					importJobs={ importJobs }
 				/>
 			) }
-			<Text className="cortext-import-pane__note" variant="muted">
-				{ __(
-					'Import is still in beta, so some things may not import cleanly. Anything that doesn’t is listed under Imports, with links to fix it by hand.',
-					'cortext'
-				) }
-			</Text>
+			{ view !== 'markdown' && (
+				<Text className="cortext-import-pane__note" variant="muted">
+					{ __(
+						'Import is still in beta, so some things may not import cleanly. Anything that doesn’t is listed under Imports, with links to fix it by hand.',
+						'cortext'
+					) }
+				</Text>
+			) }
 		</div>
 	);
 }
@@ -400,7 +438,24 @@ function progressOf( progress ) {
 }
 
 // The ways to bring content in, each opening its own flow.
-const SOURCES = [
+const MARKDOWN_SOURCES = [
+	{
+		key: 'markdown',
+		icon: page,
+		title: () => __( 'Import files once', 'cortext' ),
+		description: () =>
+			__(
+				'Drop a ZIP or some Markdown files. You get a copy in Cortext, and your files stay as they are.',
+				'cortext'
+			),
+		meta: () => __( 'Works with Mem, Obsidian and Bear', 'cortext' ),
+		action: ( { isMarkdownOpen } ) =>
+			isMarkdownOpen
+				? __( 'Go on with your import', 'cortext' )
+				: __( 'Import files', 'cortext' ),
+	},
+];
+const NOTION_SOURCES = [
 	{
 		key: 'notion',
 		icon: plugins,
@@ -430,15 +485,34 @@ const SOURCES = [
 	},
 ];
 
-function ImportSources( { isConnected, onPick } ) {
+function ImportSources( { onPick, ...status } ) {
+	return (
+		<>
+			<SourceGroup
+				title={ __( 'Markdown', 'cortext' ) }
+				sources={ MARKDOWN_SOURCES }
+				status={ status }
+				onPick={ onPick }
+			/>
+			<SourceGroup
+				title={ __( 'Notion', 'cortext' ) }
+				sources={ NOTION_SOURCES }
+				status={ status }
+				onPick={ onPick }
+			/>
+		</>
+	);
+}
+
+function SourceGroup( { title, sources, status, onPick } ) {
 	return (
 		<section className="cortext-import-pane__section">
 			<HStack justify="flex-start" expanded={ false } spacing={ 2 }>
-				<Heading level={ 3 }>{ __( 'Notion', 'cortext' ) }</Heading>
+				<Heading level={ 3 }>{ title }</Heading>
 				<Badge>{ __( 'Beta', 'cortext' ) }</Badge>
 			</HStack>
 			<ul className="cortext-import-sources">
-				{ SOURCES.map( ( source ) => (
+				{ sources.map( ( source ) => (
 					<li
 						key={ source.key }
 						className="cortext-import-sources__card"
@@ -459,7 +533,7 @@ function ImportSources( { isConnected, onPick } ) {
 								variant="secondary"
 								onClick={ () => onPick( source.key ) }
 							>
-								{ source.action( { isConnected } ) }
+								{ source.action( status ) }
 							</Button>
 						</div>
 					</li>

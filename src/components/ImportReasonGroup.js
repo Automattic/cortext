@@ -15,6 +15,8 @@ import { documentCount, documentDetail } from './importReport';
  * @param {Function} props.label          `( reason, count )`: the heading.
  * @param {Function} props.causes         `( reason, document )`: the
  *                                        lines saying why.
+ * @param {Function} props.detail         `( reason, document )`: what the
+ *                                        document lost.
  * @param {Function} props.renderDocument `( document )`: what names the
  *                                        document.
  */
@@ -22,6 +24,7 @@ export default function ImportReasonGroup( {
 	group,
 	label,
 	causes: linesOf,
+	detail: detailOf = documentDetail,
 	renderDocument,
 } ) {
 	const listed = group.documents.reduce(
@@ -37,7 +40,7 @@ export default function ImportReasonGroup( {
 			</Text>
 			<ul className="cortext-import-history__documents">
 				{ group.documents.map( ( document ) => {
-					const detail = documentDetail( group.reason, document );
+					const detail = detailOf( group.reason, document );
 					const causes = linesOf( group.reason, document );
 					return (
 						<li key={ document.id }>
