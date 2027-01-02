@@ -1,0 +1,16 @@
+// Nobody sees it, but it sits over the document so that what follows the
+// cursor, like the list of characters of a Japanese keyboard, opens there.
+.cortext-typing-field {
+	position: fixed;
+	top: 40%;
+	left: 50%;
+	width: 240px;
+	height: 24px;
+	padding: 0;
+	border: 0;
+	opacity: 0;
+	pointer-events: none;
+	resize: none;
+	// Phones zoom into a field with smaller text.
+	font-size: 16px;
+}

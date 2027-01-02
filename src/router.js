@@ -64,7 +64,11 @@ function RootLayout() {
 			if ( event.key !== '\\' || ! ( event.metaKey || event.ctrlKey ) ) {
 				return;
 			}
-			if ( isEditableTarget( event.target ) ) {
+			// The field for what's typed while a document opens isn't on screen.
+			if (
+				isEditableTarget( event.target ) &&
+				! event.target.matches( '.cortext-typing-field' )
+			) {
 				return;
 			}
 			event.preventDefault();

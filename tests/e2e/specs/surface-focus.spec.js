@@ -593,6 +593,167 @@ test.describe( 'Sidebar surface focus', () => {
 		}
 	} );
 
+	test( 'text typed while a new document opens ends up in it', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+		const title = `Trip to Oslo ${ SUFFIX }`;
+		let release = () => {};
+
+		try {
+			fixture.source = await createDocument( requestUtils, {
+				title: `E2E Focus Typing Source ${ SUFFIX }`,
+			} );
+			await visitDocument( admin, page, fixture.source );
+			await expandSidebarSection( page, 'Documents' );
+
+			// Hold the check for someone else editing it, so there's time to type
+			// before the document can take text.
+			const held = new Promise( ( resolve ) => {
+				release = resolve;
+			} );
+			await page.route(
+				( url ) =>
+					/\/cortext\/v1\/documents\/\d+\/lock/.test(
+						decodeURIComponent( url.href )
+					),
+				async ( route ) => {
+					await held;
+					await route.continue();
+				}
+			);
+
+			await keyboardActivate(
+				page
+					.locator( '[data-sidebar-section="pages"]' )
+					.getByRole( 'button', {
+						name: 'New document',
+						exact: true,
+					} )
+			);
+			const renameInput = page.locator(
+				'.cortext-sidebar__rename input'
+			);
+			await expect( renameInput ).toBeFocused( {
+				timeout: READY_TIMEOUT_MS,
+			} );
+			await expect
+				.poll( () => currentEditorPostId( page ), {
+					timeout: READY_TIMEOUT_MS,
+				} )
+				.not.toBe( fixture.source.id );
+			fixture.created = { id: await currentEditorPostId( page ) };
+			await renameInput.fill( title );
+			await renameInput.press( 'Enter' );
+			await expect( renameInput ).toHaveCount( 0 );
+
+			await page.keyboard.type( 'Book the flights' );
+			await page.keyboard.press( 'Enter' );
+			await page.keyboard.type( 'Tell Ana' );
+			release();
+			const paragraphs = editorCanvas( page ).locator(
+				PARAGRAPH_BLOCK_SELECTOR
+			);
+			await expect( paragraphs ).toHaveText(
+				[ 'Book the flights', 'Tell Ana' ],
+				{ timeout: READY_TIMEOUT_MS }
+			);
+
+			// The cursor follows the text, so the next key goes on with it.
+			await expect
+				.poll( () =>
+					canvasHasFocusWithin(
+						page,
+						`${ PARAGRAPH_BLOCK_SELECTOR }:last-child`
+					)
+				)
+				.toBe( true );
+			await page.keyboard.type( ' about the hotel' );
+			await expect( paragraphs ).toHaveText( [
+				'Book the flights',
+				'Tell Ana about the hotel',
+			] );
+			await expect(
+				editorCanvas( page ).locator( TITLE_BLOCK_SELECTOR )
+			).toHaveText( title );
+		} finally {
+			release();
+			await deleteDocument( requestUtils, fixture.created );
+			await deleteDocument( requestUtils, fixture.source );
+		}
+	} );
+
+	test( 'text typed while the command palette creates a document ends up in it', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+		const title = `Trip to Bergen ${ SUFFIX }`;
+		let release = () => {};
+
+		try {
+			fixture.source = await createDocument( requestUtils, {
+				title: `E2E Focus Creating Source ${ SUFFIX }`,
+			} );
+			await visitDocument( admin, page, fixture.source );
+
+			await page.evaluate( () =>
+				window.dispatchEvent(
+					new Event( 'cortext:open-command-palette' )
+				)
+			);
+			await page
+				.getByPlaceholder( 'Search or run a command' )
+				.fill( 'New document' );
+			await page
+				.getByRole( 'option', { name: 'New document…', exact: true } )
+				.click();
+			const prompt = page.getByRole( 'combobox' ).last();
+			await prompt.fill( title );
+
+			// Hold the creation, so there's time to type before there's a
+			// document at all.
+			const held = new Promise( ( resolve ) => {
+				release = resolve;
+			} );
+			const isCreation = ( request ) =>
+				request.method() === 'POST' &&
+				( request.postData() ?? '' ).includes( title );
+			await page.route( /wp-json|rest_route=/, async ( route ) => {
+				if ( isCreation( route.request() ) ) {
+					await held;
+				}
+				await route.continue();
+			} );
+			const creation = page.waitForRequest( isCreation );
+			await prompt.press( 'Enter' );
+			await creation;
+
+			await page.keyboard.type( 'Book the flights' );
+			release();
+
+			await expect
+				.poll( () => currentEditorPostId( page ), {
+					timeout: READY_TIMEOUT_MS,
+				} )
+				.not.toBe( fixture.source.id );
+			fixture.created = { id: await currentEditorPostId( page ) };
+			await expect(
+				editorCanvas( page ).locator( PARAGRAPH_BLOCK_SELECTOR )
+			).toHaveText( [ 'Book the flights' ], {
+				timeout: READY_TIMEOUT_MS,
+			} );
+			await expectCanvasFocusWithin( page, PARAGRAPH_BLOCK_SELECTOR );
+		} finally {
+			release();
+			await deleteDocument( requestUtils, fixture.created );
+			await deleteDocument( requestUtils, fixture.source );
+		}
+	} );
+
 	test( 'creating or duplicating a document keeps the rename field focused', async ( {
 		admin,
 		page,

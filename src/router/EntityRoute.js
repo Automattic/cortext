@@ -144,6 +144,8 @@ function useTerminalSurfaceFocus( {
 		if (
 			! isActive ||
 			! request ||
+			// Still to be created.
+			request.documentId === null ||
 			( documentId !== null &&
 				Number( request.documentId ) !== Number( documentId ) )
 		) {
@@ -274,8 +276,15 @@ export default function EntityRoute( { history, onOpenSidebar = null } ) {
 	// it is: it has no place in the tree or collections to look up.
 	const isTemplateTarget =
 		target.kind === 'document' && target.postType === TEMPLATE_POST_TYPE;
-	const { request: surfaceFocusRequest, consume: consumeSurfaceFocus } =
-		useSurfaceFocusIntent();
+	const {
+		request: surfaceFocusRequest,
+		consume: consumeSurfaceFocus,
+		leave: leaveSurfaceFocus,
+	} = useSurfaceFocusIntent();
+	useEffect(
+		() => () => leaveSurfaceFocus?.( target.id ),
+		[ leaveSurfaceFocus, target.id ]
+	);
 	const completeSurfaceFocus = useCallback(
 		( token, onConsume ) => consumeSurfaceFocus?.( token, onConsume ),
 		[ consumeSurfaceFocus ]

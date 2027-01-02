@@ -62,14 +62,17 @@ export function useOpenDocument() {
 }
 
 // Closes the palette first, so the canvas is back by the time the action's
-// snackbar reports the result.
+// snackbar reports the result. An action that takes the cursor itself
+// says so with `takesFocus`.
 export function useRunFromPalette( focusCanvas ) {
 	const { createErrorNotice } = useDispatch( 'core/notices' );
 
 	return useCallback(
-		async ( close, action ) => {
+		async ( close, action, { takesFocus = false } = {} ) => {
 			close();
-			focusCanvas();
+			if ( ! takesFocus ) {
+				focusCanvas();
+			}
 			try {
 				await action();
 			} catch ( error ) {

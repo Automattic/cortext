@@ -37,7 +37,7 @@ function useCreatePrompt(
 	{ create, search, icon, placeholder, untitledLabel }
 ) {
 	const navigate = useNavigate();
-	const { requestForDocument } = useSurfaceFocusIntent();
+	const { requestForCreation } = useSurfaceFocusIntent();
 
 	return useCallback(
 		() =>
@@ -59,21 +59,28 @@ function useCreatePrompt(
 									: untitledLabel
 							}
 							onSelect={ () =>
-								run( close, async () => {
-									const created = await create( newTitle );
-									requestForDocument( created.id );
-									navigate( {
-										to: '/$',
-										params: {
-											_splat: computeDocumentUri(
-												created
-											),
-										},
-										...( search
-											? { search: search( created ) }
-											: {} ),
-									} );
-								} )
+								run(
+									close,
+									async () => {
+										const created =
+											await requestForCreation(
+												() => create( newTitle ),
+												newTitle
+											);
+										navigate( {
+											to: '/$',
+											params: {
+												_splat: computeDocumentUri(
+													created
+												),
+											},
+											...( search
+												? { search: search( created ) }
+												: {} ),
+										} );
+									},
+									{ takesFocus: true }
+								)
 							}
 						/>
 					);
@@ -85,7 +92,7 @@ function useCreatePrompt(
 			navigate,
 			openPrompt,
 			placeholder,
-			requestForDocument,
+			requestForCreation,
 			run,
 			search,
 			untitledLabel,

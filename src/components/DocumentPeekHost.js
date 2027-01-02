@@ -16,6 +16,7 @@ import {
 	useDocumentPeekSurface,
 } from './DocumentPeekProvider';
 import { elementsFromOptions } from '../hooks/optionElements';
+import { useSurfaceFocusIntent } from './SurfaceFocusContext';
 import { adjacentRowId } from './rowDetailUtils';
 import { parseIdFromUri } from '../router/useResolveEntity';
 import { getPeekDetailData } from './peek/detailData';
@@ -41,6 +42,11 @@ export default function DocumentPeekHost() {
 	const routeDocId = parseIdFromUri( params?._splat ?? '' );
 	const peekRef = useRef( peek );
 	peekRef.current = peek;
+	const { leave: leaveSurfaceFocus } = useSurfaceFocusIntent();
+	useEffect(
+		() => () => leaveSurfaceFocus( peek?.id ),
+		[ leaveSurfaceFocus, peek?.id ]
+	);
 	const [ optionOverrides, setOptionOverrides ] = useState( {} );
 	const [ formatOverrides, setFormatOverrides ] = useState( {} );
 	const [ , setRowListRevision ] = useState( 0 );

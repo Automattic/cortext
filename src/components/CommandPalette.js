@@ -355,7 +355,7 @@ function CommandPaletteContents( {
 		[]
 	);
 	const createDocument = useCreateDocument();
-	const { requestForDocument } = useSurfaceFocusIntent();
+	const { requestForCreation } = useSurfaceFocusIntent();
 	const windowSize = useMediaQuery( SHORT_WINDOW_QUERY ) ? 'short' : 'tall';
 	const related = useRelatedDocuments(
 		ACTIVE_STATUSES.includes( record?.status ) ? openId : null,
@@ -595,20 +595,28 @@ function CommandPaletteContents( {
 								),
 								icon: newIcon,
 								run: () =>
-									run( close, async () => {
-										const created = await createDocument( {
-											title: newTitle,
-										} );
-										requestForDocument( created.id );
-										navigate( {
-											to: '/$',
-											params: {
-												_splat: computeDocumentUri(
-													created
-												),
-											},
-										} );
-									} ),
+									run(
+										close,
+										async () => {
+											const created =
+												await requestForCreation(
+													() =>
+														createDocument( {
+															title: newTitle,
+														} ),
+													newTitle
+												);
+											navigate( {
+												to: '/$',
+												params: {
+													_splat: computeDocumentUri(
+														created
+													),
+												},
+											} );
+										},
+										{ takesFocus: true }
+									),
 							},
 					  ]
 					: []
@@ -631,7 +639,7 @@ function CommandPaletteContents( {
 		record,
 		related,
 		result.documents,
-		requestForDocument,
+		requestForCreation,
 		run,
 		search,
 		staticCommands,

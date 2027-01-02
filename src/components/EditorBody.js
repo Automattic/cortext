@@ -17,7 +17,11 @@ import {
 	store as blockEditorStore,
 	useSettings,
 } from '@wordpress/block-editor';
-import { createBlock, parse } from '@wordpress/blocks';
+import {
+	createBlock,
+	isUnmodifiedDefaultBlock,
+	parse,
+} from '@wordpress/blocks';
 import { Button, Disabled, Dropdown } from '@wordpress/components';
 import { useViewportMatch } from '@wordpress/compose';
 import {
@@ -28,9 +32,11 @@ import {
 } from '@wordpress/core-data';
 import { useDispatch, useRegistry, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
+import { escapeHTML } from '@wordpress/escape-html';
 import { __ } from '@wordpress/i18n';
 import { ENTER, SPACE, isKeyboardEvent } from '@wordpress/keycodes';
 import {
+	flushSync,
 	useEffect,
 	useCallback,
 	useLayoutEffect,
@@ -290,6 +296,7 @@ export function scheduleDocumentSurfaceFocus( {
 	completeSurfaceFocus,
 	originIsCurrent,
 	ownerWindow,
+	placeCursor = () => selectBlock( clientId, 0 ),
 	requestIsCurrent,
 	selectBlock,
 	token,
@@ -300,7 +307,7 @@ export function scheduleDocumentSurfaceFocus( {
 			return;
 		}
 
-		completeSurfaceFocus?.( token, () => selectBlock( clientId, 0 ) );
+		completeSurfaceFocus?.( token, placeCursor );
 	} );
 
 	// tech-debt.md#td-page-transitions-snapshot: WordPress 7.1 may batch
@@ -311,6 +318,84 @@ export function scheduleDocumentSurfaceFocus( {
 
 	return () => {
 		cancelled = true;
+	};
+}
+
+// Whether the person has gone somewhere else with the cursor since the field
+// for what they type took it.
+function hasCursorElsewhere( field, canvasRoot ) {
+	const { activeElement, body } = field.ownerDocument;
+	return (
+		Boolean( activeElement ) &&
+		activeElement !== field &&
+		activeElement !== body &&
+		! activeElement.contains( canvasRoot )
+	);
+}
+
+// Puts what was typed while a document opened where it would have gone: in the
+// title if it has none, then in its first lines. Returns what does it, which
+// can be given the text again if it grows, and answers whether it could.
+export function createTypedTextWriter(
+	registry,
+	{ needsTitle, ownerBlockName, record, postId, leavesCursor }
+) {
+	const blocks = registry.select( blockEditorStore ).getBlocks();
+	const index =
+		getHeaderEndIndex( blocks, ownerBlockName, record, postId ) + 1;
+	// The blocks that hold each line.
+	const ids = [];
+	if ( needsTitle ) {
+		ids.push(
+			blocks.find( ( block ) => block.name === POST_TITLE_BLOCK ).clientId
+		);
+	}
+	if ( blocks[ index ] && isUnmodifiedDefaultBlock( blocks[ index ] ) ) {
+		ids.push( blocks[ index ].clientId );
+	}
+
+	return ( text ) => {
+		if (
+			Number( registry.select( editorStore ).getCurrentPostId() ) !==
+			Number( postId )
+		) {
+			return false;
+		}
+		const { insertBlocks, selectBlock, updateBlockAttributes } =
+			registry.dispatch( blockEditorStore );
+		const lines = text.split( '\n' );
+		// Together, so a single Undo takes it all out.
+		registry.batch( () => {
+			lines.forEach( ( line, position ) => {
+				if ( position === 0 && needsTitle ) {
+					registry
+						.dispatch( editorStore )
+						.editPost( { title: line } );
+				} else if ( ids[ position ] ) {
+					updateBlockAttributes( ids[ position ], {
+						content: escapeHTML( line ),
+					} );
+				}
+			} );
+			const added = lines.slice( ids.length ).map( ( line ) =>
+				createBlock( 'core/paragraph', {
+					content: escapeHTML( line ),
+				} )
+			);
+			if ( added.length > 0 ) {
+				insertBlocks(
+					added,
+					index + ids.length - ( needsTitle ? 1 : 0 ),
+					ROOT_BLOCK_LIST,
+					false
+				);
+				ids.push( ...added.map( ( { clientId } ) => clientId ) );
+			}
+			if ( ! leavesCursor ) {
+				selectBlock( ids[ lines.length - 1 ], -1 );
+			}
+		} );
+		return true;
 	};
 }
 
@@ -1956,6 +2041,7 @@ function DocumentSurfaceFocusEffect( {
 		[]
 	);
 	const { selectBlock } = useDispatch( blockEditorStore );
+	const registry = useRegistry();
 
 	useEffect( () => {
 		const request = surfaceFocusRequest;
@@ -1992,7 +2078,7 @@ function DocumentSurfaceFocusEffect( {
 				return;
 			}
 
-			if ( isSurfaceFocusPending ) {
+			if ( isSurfaceFocusPending || request.isComposing ) {
 				return;
 			}
 			if ( isReadOnly ) {
@@ -2000,9 +2086,10 @@ function DocumentSurfaceFocusEffect( {
 				return;
 			}
 
+			const knownTitle = request.title || title;
 			const clientId = getDocumentSurfaceFocusClientId( {
 				blocks,
-				title: request.title || title,
+				title: knownTitle,
 				ownerBlockName,
 				record,
 				postId,
@@ -2023,7 +2110,32 @@ function DocumentSurfaceFocusEffect( {
 					Boolean( canvasRootRef.current?.isConnected ) &&
 					originIsCurrent(),
 				ownerWindow,
-				requestIsCurrent,
+				placeCursor: ( field ) => {
+					const leavesCursor =
+						requestRef.current.leavesCursor ||
+						( field &&
+							hasCursorElsewhere(
+								field,
+								canvasRootRef.current
+							) );
+					const write = createTypedTextWriter( registry, {
+						needsTitle: String( knownTitle ?? '' ).trim() === '',
+						ownerBlockName,
+						record,
+						postId,
+						leavesCursor,
+					} );
+					const typed = field?.value;
+					if ( typed ) {
+						// Now, so the next key finds the cursor after the text.
+						flushSync( () => write( typed ) );
+					} else if ( ! leavesCursor ) {
+						selectBlock( clientId, 0 );
+					}
+					return ( text ) => text === typed || write( text );
+				},
+				requestIsCurrent: () =>
+					requestIsCurrent() && ! requestRef.current.isComposing,
 				selectBlock,
 				token,
 			} );
@@ -2045,6 +2157,7 @@ function DocumentSurfaceFocusEffect( {
 		ownerBlockName,
 		postId,
 		record,
+		registry,
 		selectBlock,
 		surfaceFocusRequest,
 		title,
