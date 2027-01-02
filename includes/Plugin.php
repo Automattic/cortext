@@ -46,6 +46,7 @@ use Cortext\Media\MediaAccess;
 use Cortext\Media\MediaUses;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentAddress;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\PublishedOnPages;
 use Cortext\PostType\SeenVersion;
@@ -128,6 +129,7 @@ final class Plugin {
 		( new DocumentWriteGuard() )->register();
 		( new DocumentFreeze() )->register();
 		( new PublishedOnPages() )->register();
+		( new DocumentAddress() )->register();
 		( new DocumentPlacement() )->register();
 		( new KindOfBackfill() )->register();
 		( new Migrations() )->register();

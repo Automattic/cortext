@@ -4,6 +4,16 @@ Significant design decisions, newest first. Each entry says why, so you can tell
 
 Desktop runtime and packaging decisions live in [desktop decisions](desktop-decisions.md).
 
+## 2026-12-27: Addresses only use names visitors can see
+
+**Decision.** A document's address holds the names of the documents above it only while all of them are public. Otherwise it's the document's ID and its own name, `/cortext/93/setup/`, for everyone and wherever WordPress prints it (`DocumentAddress`). That address keeps working later, and redirects when the names above become public. An address that asks for names the visitor can't see leads to the only public document with the last name in it, or to "not found", the same as one with invented names. Links saved in a text are brought up to date when it renders, and breadcrumbs skip what the viewer can't open.
+
+**Why.** An address should only say what its visitors can open. The ID goes first because WordPress never gives a document a name made only of digits. After the name, `/cortext/setup-93/` could also be a document called "Setup 93".
+
+**Trade-off.** An earlier address stops working when several public documents share its last name: there is no telling which one was meant. The redirect is temporary, so search engines may take longer to follow it.
+
+**Revisit when.** People can choose a document's address.
+
 ## 2026-12-23: A two-way relation always updates both sides
 
 **Decision.** Linking or unlinking a row also updates the relation on the other row, even when the person can't edit that row. Only the link changes, and choosing a row still needs access to the collection the relation points to. When the other side allows only one link, a new link replaces the one it had, and the row it pointed to before loses its link too.
