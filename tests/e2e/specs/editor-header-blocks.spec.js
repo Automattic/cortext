@@ -608,6 +608,69 @@ test.describe( 'editor header blocks', () => {
 		}
 	} );
 
+	test( 'writes the line typed after Enter in the title', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		let createdPage;
+		try {
+			createdPage = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Title Enter Page',
+					status: 'private',
+					content: bodyMarkup(),
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ createdPage.id }`
+			);
+			await waitForEditorPost( page, createdPage.id );
+			const title = page
+				.frameLocator( 'iframe[name="editor-canvas"]' )
+				.locator( '.wp-block-post-title' );
+			// The editor can still move focus while it settles after load.
+			await expect( async () => {
+				await title.click();
+				await expectCaretIn( title, { timeout: 500 } );
+			} ).toPass();
+			await page.keyboard.press( 'End' );
+
+			await page.keyboard.press( 'Enter' );
+			await page.keyboard.type( 'Pack the tent' );
+
+			await expect
+				.poll( () =>
+					page.evaluate( () =>
+						window.wp.data
+							.select( 'core/block-editor' )
+							.getBlocks()
+							.map( ( { name, attributes } ) =>
+								name === 'core/paragraph'
+									? String( attributes.content )
+									: name
+							)
+					)
+				)
+				.toEqual( [
+					POST_TITLE_BLOCK,
+					DOCUMENT_PROPERTIES_BLOCK,
+					'Pack the tent',
+					BODY_A,
+					BODY_B,
+				] );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				createdPage && `/wp/v2/crtxt_documents/${ createdPage.id }`
+			);
+		}
+	} );
+
 	test( 'moves Backspace at the start of the body to the end of the title', async ( {
 		admin,
 		page,

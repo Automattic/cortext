@@ -98,7 +98,7 @@ const {
 	getDocumentSurfaceFocusClientId,
 	getEditorBodyMutationPermissions,
 	isEditorPostReadyForHeaderRepair,
-	listenToCanvasKeydown,
+	listenToCanvas,
 	scheduleDocumentSurfaceFocus,
 	useCanvasLayout,
 	useEditorBodyStyles,
@@ -477,7 +477,7 @@ describe( 'collectHeaderGuardLists', () => {
 	} );
 } );
 
-describe( 'listenToCanvasKeydown', () => {
+describe( 'listenToCanvas', () => {
 	function pressIn( doc ) {
 		doc.dispatchEvent(
 			new doc.defaultView.KeyboardEvent( 'keydown', { key: 'd' } )
@@ -492,7 +492,7 @@ describe( 'listenToCanvasKeydown', () => {
 		const firstDocument = firstFrame.contentDocument;
 		const onKeyDown = jest.fn();
 
-		const stop = listenToCanvasKeydown( canvasRoot, onKeyDown );
+		const stop = listenToCanvas( canvasRoot, 'keydown', onKeyDown );
 		pressIn( firstDocument );
 		expect( onKeyDown ).toHaveBeenCalledTimes( 1 );
 

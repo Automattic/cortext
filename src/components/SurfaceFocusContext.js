@@ -78,11 +78,13 @@ export function SurfaceFocusProvider( { children } ) {
 	);
 
 	// A request from code, for a document about to open with nothing in the
-	// sidebar behind it: a block that creates a page and opens it.
-	const requestForDocument = useCallback( ( documentId ) => {
+	// sidebar behind it: a block that creates a page and opens it. A title just
+	// given goes along, since the document may not have it yet.
+	const requestForDocument = useCallback( ( documentId, title ) => {
 		const nextRequest = {
 			token: ++nextTokenRef.current,
 			documentId,
+			title,
 			originElement: null,
 		};
 		requestRef.current = nextRequest;

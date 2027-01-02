@@ -27,15 +27,17 @@ import {
 	PromptItem,
 	useDocumentAccess,
 } from './paletteCommandUtils';
+import { useSurfaceFocusIntent } from './SurfaceFocusContext';
 
-// Asks for a title, runs `create( title )` and opens what it returns, with
-// `search` for the address when given.
+// Asks for a title, runs `create( title )` and opens what it returns with the
+// cursor in it, and with `search` for the address when given.
 function useCreatePrompt(
 	run,
 	openPrompt,
 	{ create, search, icon, placeholder, untitledLabel }
 ) {
 	const navigate = useNavigate();
+	const { requestForDocument } = useSurfaceFocusIntent();
 
 	return useCallback(
 		() =>
@@ -59,6 +61,7 @@ function useCreatePrompt(
 							onSelect={ () =>
 								run( close, async () => {
 									const created = await create( newTitle );
+									requestForDocument( created.id );
 									navigate( {
 										to: '/$',
 										params: {
@@ -82,6 +85,7 @@ function useCreatePrompt(
 			navigate,
 			openPrompt,
 			placeholder,
+			requestForDocument,
 			run,
 			search,
 			untitledLabel,

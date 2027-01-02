@@ -1554,11 +1554,11 @@ function HideHeaderBlockKebab( { postId, postType } ) {
 	return null;
 }
 
-// Listens for keydown in the shell document and in the canvas iframe. The
+// Listens for an event in the shell document and in the canvas iframe. The
 // iframe gets a new document when it loads or remounts, so the listener
 // follows its `load` event (caught in the capture phase, since it does not
 // bubble).
-export function listenToCanvasKeydown( canvasRoot, onKeyDown ) {
+export function listenToCanvas( canvasRoot, eventName, onEvent ) {
 	const ownerDocument = canvasRoot?.ownerDocument ?? document;
 	let iframeDocument = null;
 	const attachToIframe = () => {
@@ -1567,17 +1567,17 @@ export function listenToCanvasKeydown( canvasRoot, onKeyDown ) {
 		if ( nextDocument === iframeDocument ) {
 			return;
 		}
-		iframeDocument?.removeEventListener( 'keydown', onKeyDown, true );
+		iframeDocument?.removeEventListener( eventName, onEvent, true );
 		iframeDocument = nextDocument;
-		iframeDocument?.addEventListener( 'keydown', onKeyDown, true );
+		iframeDocument?.addEventListener( eventName, onEvent, true );
 	};
 
-	ownerDocument.addEventListener( 'keydown', onKeyDown, true );
+	ownerDocument.addEventListener( eventName, onEvent, true );
 	attachToIframe();
 	canvasRoot?.addEventListener( 'load', attachToIframe, true );
 	return () => {
-		ownerDocument.removeEventListener( 'keydown', onKeyDown, true );
-		iframeDocument?.removeEventListener( 'keydown', onKeyDown, true );
+		ownerDocument.removeEventListener( eventName, onEvent, true );
+		iframeDocument?.removeEventListener( eventName, onEvent, true );
 		canvasRoot?.removeEventListener( 'load', attachToIframe, true );
 	};
 }
@@ -1671,8 +1671,54 @@ function ProtectedBlockShortcutGuard( { postId, postType, canvasRootRef } ) {
 			}
 		};
 
-		return listenToCanvasKeydown( canvasRootRef?.current, onKeyDown );
+		return listenToCanvas( canvasRootRef?.current, 'keydown', onKeyDown );
 	}, [ canvasRootRef, protectedClientIds, selectedClientIds ] );
+
+	return null;
+}
+
+// Enter in the title starts a line below the whole header. The editor would add
+// it right after the title, above the properties, and moving it down from there
+// takes the cursor out of it.
+function TitleEnter( { postId, postType, canvasRootRef } ) {
+	const record = useDocumentRecord( postType, postId );
+	const ownerBlockName = getCanvasOwnerBlockNameForRecord( record );
+	const registry = useRegistry();
+
+	useEffect( () => {
+		// A collection has no lines to write.
+		if ( ownerBlockName ) {
+			return undefined;
+		}
+		return listenToCanvas(
+			canvasRootRef?.current,
+			'beforeinput',
+			( event ) => {
+				const store = registry.select( blockEditorStore );
+				if (
+					event.inputType !== 'insertParagraph' ||
+					store.getBlockName( selectedClientIdFromEvent( event ) ) !==
+						POST_TITLE_BLOCK
+				) {
+					return;
+				}
+				event.preventDefault();
+				event.stopPropagation();
+				registry
+					.dispatch( blockEditorStore )
+					.insertDefaultBlock(
+						undefined,
+						ROOT_BLOCK_LIST,
+						getHeaderEndIndex(
+							store.getBlocks(),
+							ownerBlockName,
+							record,
+							postId
+						) + 1
+					);
+			}
+		);
+	}, [ canvasRootRef, ownerBlockName, postId, record, registry ] );
 
 	return null;
 }
@@ -1955,7 +2001,7 @@ function DocumentSurfaceFocusEffect( {
 
 			const clientId = getDocumentSurfaceFocusClientId( {
 				blocks,
-				title,
+				title: request.title || title,
 				ownerBlockName,
 				record,
 				postId,
@@ -2394,6 +2440,11 @@ export default function EditorBody( {
 							postType={ postType }
 						/>
 						<ProtectedBlockShortcutGuard
+							postId={ postId }
+							postType={ postType }
+							canvasRootRef={ blockCanvasRef }
+						/>
+						<TitleEnter
 							postId={ postId }
 							postType={ postType }
 							canvasRootRef={ blockCanvasRef }

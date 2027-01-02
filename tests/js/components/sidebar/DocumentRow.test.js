@@ -20,10 +20,12 @@ const mockDuplicate = jest.fn();
 const mockArchive = jest.fn();
 const mockTrash = jest.fn();
 const mockRequestFromActivation = jest.fn();
+const mockRequestForDocument = jest.fn();
 
 jest.mock( '../../../../src/components/SurfaceFocusContext', () => ( {
 	useSurfaceFocusIntent: () => ( {
 		requestFromActivation: mockRequestFromActivation,
+		requestForDocument: mockRequestForDocument,
 	} ),
 } ) );
 
@@ -141,6 +143,7 @@ beforeEach( () => {
 	mockTrash.mockReset();
 	mockTrash.mockResolvedValue( null );
 	mockRequestFromActivation.mockReset();
+	mockRequestForDocument.mockReset();
 	jest.spyOn( console, 'error' ).mockImplementation( ( ...args ) => {
 		const first = args[ 0 ];
 		if (
@@ -509,6 +512,35 @@ describe( 'DocumentRow (hierarchical mode)', () => {
 		fireEvent.change( input, { target: { value: 'Renamed' } } );
 		fireEvent.keyDown( input, { key: 'Enter' } );
 		expect( mockRename ).toHaveBeenCalledWith( props.record, 'Renamed' );
+	} );
+
+	it( 'moves on to the document when Enter names a new one', () => {
+		renderRow( { autoRenameId: 1 } );
+		const input = screen.getByRole( 'textbox', { name: 'Document title' } );
+		fireEvent.change( input, { target: { value: ' Trip to Lisbon ' } } );
+		fireEvent.keyDown( input, { key: 'Enter' } );
+		expect( mockRequestForDocument ).toHaveBeenCalledWith(
+			1,
+			'Trip to Lisbon'
+		);
+	} );
+
+	it( 'stays out of the document when the new name is left with Escape', () => {
+		renderRow( { autoRenameId: 1 } );
+		const input = screen.getByRole( 'textbox', { name: 'Document title' } );
+		fireEvent.keyDown( input, { key: 'Escape' } );
+		expect( mockRequestForDocument ).not.toHaveBeenCalled();
+	} );
+
+	it( 'stays out of the document when Enter renames an existing one', () => {
+		const { container } = renderRow();
+		fireEvent.click( container.querySelector( '.cortext-sidebar__menu' ) );
+		fireEvent.click( screen.getByRole( 'menuitem', { name: /^Rename/ } ) );
+		const input = screen.getByRole( 'textbox', { name: 'Document title' } );
+		fireEvent.change( input, { target: { value: 'Renamed' } } );
+		fireEvent.keyDown( input, { key: 'Enter' } );
+		expect( mockRename ).toHaveBeenCalled();
+		expect( mockRequestForDocument ).not.toHaveBeenCalled();
 	} );
 
 	it( 'keeps renaming when Enter or Escape belong to an input method', () => {
