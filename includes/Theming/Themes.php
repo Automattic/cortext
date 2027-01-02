@@ -1219,7 +1219,8 @@ final class Themes {
 		$derived['tokens'] += self::collection_tokens( $palette['spectrum'] ?? self::chip_spectrum( $derived['tokens'] ) );
 
 		if ( isset( $palette['sidebarColors'] ) ) {
-			$ink = $palette['sidebarColors'];
+			$ink   = $palette['sidebarColors'];
+			$light = Color::is_light( $ink['surface'] );
 
 			$derived['sidebar'] = array(
 				'sidebar-surface'          => $ink['surface'],
@@ -1233,10 +1234,10 @@ final class Themes {
 				'state-hover-strong'       => Color::scale_alpha( $ink['hover'], 1.4 ),
 				'state-selected'           => $ink['selected'],
 				'state-selected-hover'     => Color::scale_alpha( $ink['selected'], 1.5 ),
-				// The sidebar is dark, so it takes a dark scheme's faint
-				// highlight, not the light palette's bright one.
-				'state-selected-highlight' => 'rgba(255, 255, 255, 0.06)',
-				'scrollbar-thumb'          => 'rgba(255, 255, 255, 0.16)',
+				// As the sidebar's own color asks, not the palette's scheme:
+				// a dark sidebar takes the faint highlight.
+				'state-selected-highlight' => $light ? 'rgba(255, 255, 255, 0.6)' : 'rgba(255, 255, 255, 0.06)',
+				'scrollbar-thumb'          => $light ? 'rgba(0, 0, 0, 0.12)' : 'rgba(255, 255, 255, 0.16)',
 				'control-surface'          => Color::mix( $ink['strong'], $ink['surface'], 8 ),
 				'keycap-surface'           => Color::mix( $ink['strong'], $ink['surface'], 12 ),
 			);
@@ -1476,7 +1477,8 @@ final class Themes {
 	/**
 	 * A palette from four picked colors: the text is the strong ink; body
 	 * and muted text and lines are mixes of it into the surface; the color
-	 * on the accent is whichever of near-white and near-black reads better.
+	 * on the accent is whichever of near-white and near-black reads better,
+	 * and so is the sidebar's ink where the text doesn't read on it.
 	 * It's for the mode it says, or the one its background suits.
 	 *
 	 * @param array{id: string, name: string, surface: string, sidebar: string, text: string, accent: string, scheme?: string} $palette Sanitized palette.
@@ -1485,14 +1487,28 @@ final class Themes {
 	public static function custom_palette( array $palette ): array {
 		$surface = $palette['surface'];
 		$ink     = $palette['text'];
+		$sidebar = $palette['sidebar'];
 		$scheme  = $palette['scheme'] ?? self::scheme_of( $surface );
+		$own     = array();
+		if ( Color::contrast( $ink, $sidebar ) < 4.5 ) {
+			$strong               = Color::readable_on( $sidebar );
+			$own['sidebarColors'] = array(
+				'surface'  => $sidebar,
+				'strong'   => $strong,
+				'text'     => Color::mix( $strong, $sidebar, 88 ),
+				'muted'    => Color::mix( $strong, $sidebar, 62 ),
+				'line'     => Color::mix( $strong, $sidebar, 12 ),
+				'hover'    => Color::rgba( $strong, 0.05 ),
+				'selected' => Color::rgba( $strong, 0.12 ),
+			);
+		}
 		$derived = self::derive(
-			array(
+			$own + array(
 				'name'   => '' === $palette['name'] ? __( 'Your palette', 'cortext' ) : $palette['name'],
 				'scheme' => $scheme,
 				'colors' => array(
 					'surface'   => $surface,
-					'sidebar'   => $palette['sidebar'],
+					'sidebar'   => $sidebar,
 					'strong'    => $ink,
 					'text'      => Color::mix( $ink, $surface, 88 ),
 					'muted'     => Color::mix( $ink, $surface, 62 ),
@@ -1621,7 +1637,7 @@ final class Themes {
 			// The sidebar and the top bar share their surface. Tokens derived
 			// from the overridden ones are declared again so they resolve
 			// against the sidebar's values.
-			$css .= $selector . ' :is(.cortext-sidebar,.cortext-topbar){color-scheme:dark;'
+			$css .= $selector . ' :is(.cortext-sidebar,.cortext-topbar){color-scheme:' . ( Color::is_light( $palette['sidebar']['sidebar-surface'] ) ? 'light' : 'dark' ) . ';'
 				. self::declarations( $palette['sidebar'] )
 				. '--cortext-button-hover-surface:var(--cortext-state-hover);--cortext-button-pressed-surface:var(--cortext-state-selected);--cortext-control-hover-surface:var(--cortext-control-surface);--cortext-control-highlight:var(--cortext-state-selected-highlight)}';
 		}
