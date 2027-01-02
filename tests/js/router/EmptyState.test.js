@@ -27,6 +27,7 @@ jest.mock( '../../../src/documents/actions', () => ( {
 describe( 'EmptyState', () => {
 	beforeEach( () => {
 		mockCanManageSettings = true;
+		mockNavigate.mockClear();
 	} );
 
 	it( 'stays blank while it finds where to go', () => {
@@ -106,6 +107,29 @@ describe( 'EmptyState', () => {
 				params: { _splat: expect.stringMatching( /12$/ ) },
 			} )
 		);
+	} );
+
+	it( 'works again when you come back after starting blank', async () => {
+		mockCreate.mockResolvedValue( { id: 12, slug: 'untitled' } );
+		const { rerender } = render( <EmptyState isActive isWorkspaceEmpty /> );
+		const buttons = () => screen.getAllByRole( 'button' );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Start blank' } )
+		);
+		await waitFor( () => expect( mockNavigate ).toHaveBeenCalled() );
+		// Still on screen while the document opens.
+		buttons().forEach( ( button ) => expect( button ).toBeDisabled() );
+
+		rerender(
+			<EmptyState isActive={ false } isWorkspaceEmpty={ false } />
+		);
+		rerender( <EmptyState isActive isWorkspaceEmpty /> );
+
+		buttons().forEach( ( button ) => expect( button ).toBeEnabled() );
+		expect(
+			screen.getByRole( 'button', { name: 'Start blank' } )
+		).not.toHaveAttribute( 'aria-busy' );
 	} );
 
 	it( 'says so when the blank document fails', async () => {

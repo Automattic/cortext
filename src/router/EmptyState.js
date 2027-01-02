@@ -1,4 +1,4 @@
-import { useState } from '@wordpress/element';
+import { useEffect, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { download, Icon, page, table } from '@wordpress/icons';
 import { useNavigate } from '@tanstack/react-router';
@@ -19,6 +19,7 @@ const choiceAt = ( event ) =>
 // disappears on its own once the first document exists; there is no persisted
 // "onboarding done" flag.
 export default function EmptyState( {
+	isActive = true,
 	isWorkspaceEmpty = false,
 	isFindingHome = false,
 } ) {
@@ -29,6 +30,14 @@ export default function EmptyState( {
 	const [ createError, setCreateError ] = useState( '' );
 	const [ hovered, setHovered ] = useState();
 	const [ focused, setFocused ] = useState();
+
+	// The pane stays mounted behind the new document, so it's done creating once
+	// it's out of sight. Until then, another click would create a second one.
+	useEffect( () => {
+		if ( ! isActive ) {
+			setIsCreating( false );
+		}
+	}, [ isActive ] );
 
 	// On the way to a document: nothing to say yet.
 	if ( isFindingHome ) {
