@@ -210,6 +210,7 @@ describe( 'EntityRoute', () => {
 		mockPages.hasResolved = false;
 		const { rerender } = render( <EntityRoute /> );
 		expect( mockEmptyStateProps ).toHaveBeenLastCalledWith( {
+			isActive: true,
 			isWorkspaceEmpty: false,
 			isFindingHome: true,
 		} );
@@ -217,6 +218,7 @@ describe( 'EntityRoute', () => {
 		mockPages.hasResolved = true;
 		rerender( <EntityRoute /> );
 		expect( mockEmptyStateProps ).toHaveBeenLastCalledWith( {
+			isActive: true,
 			isWorkspaceEmpty: true,
 			isFindingHome: false,
 		} );
@@ -255,9 +257,15 @@ describe( 'EntityRoute', () => {
 
 		expect( heldTransitions ).toHaveLength( 1 );
 		expect( mockEmptyStateProps ).toHaveBeenLastCalledWith( {
+			isActive: true,
 			isWorkspaceEmpty: false,
 			isFindingHome: true,
 		} );
+
+		act( () => heldTransitions.forEach( ( callback ) => callback() ) );
+		expect( mockEmptyStateProps ).toHaveBeenLastCalledWith(
+			expect.objectContaining( { isActive: false } )
+		);
 	} );
 
 	it( 'asks only for the ancestors of the document it opens', () => {

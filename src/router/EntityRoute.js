@@ -847,6 +847,7 @@ export default function EntityRoute( { history, onOpenSidebar = null } ) {
 				) ) }
 				<WorkspacePane active={ active.kind === 'empty' }>
 					<EmptyState
+						isActive={ active.kind === 'empty' }
 						isWorkspaceEmpty={ isWorkspaceEmpty }
 						isFindingHome={ isFindingHome }
 					/>
