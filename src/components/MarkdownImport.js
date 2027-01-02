@@ -328,6 +328,20 @@ function Review( { title, summary, onImport, onCancel } ) {
 					) }
 				</Text>
 			) }
+			{ summary.dated > 0 && (
+				<Text variant="muted">
+					{ sprintf(
+						/* translators: %d: number of documents */
+						_n(
+							'%d document takes its created and last edited dates from its file.',
+							'%d documents take their created and last edited dates from their files.',
+							summary.dated,
+							'cortext'
+						),
+						summary.dated
+					) }
+				</Text>
+			) }
 			{ summary.with_properties > 0 && (
 				<CheckboxControl
 					{ ...propertiesChoice( summary ) }

@@ -56,6 +56,12 @@ final class Document {
 	public const IMPORTED_META = '_cortext_imported_at';
 
 	/**
+	 * Set on an imported document whose file said when it was created.
+	 * Without it, its creation date is only the moment it was imported.
+	 */
+	public const CREATED_BEFORE_IMPORT_META = '_cortext_created_before_import';
+
+	/**
 	 * Meta key for a collection's color: which of the palette's six hues it
 	 * takes, 0 to 5. Unset means the collection predates colors, and its id
 	 * picks one (collection_color()).

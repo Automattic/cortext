@@ -8,6 +8,7 @@ import {
 	fileWhy,
 	markdownCauses,
 	markdownDetail,
+	markdownLabel,
 	propertiesChoice,
 	propertiesOutcome,
 } from '../../src/components/markdownReport';
@@ -61,6 +62,19 @@ describe( 'markdownReport', () => {
 			'And 2 more.',
 		] );
 		expect( markdownDetail( 'file_not_copied', document ) ).toBe( '' );
+	} );
+
+	it( 'says which dates couldn’t be used', () => {
+		expect( markdownLabel( 'date_not_used', 1 ) ).toBe(
+			'1 date that couldn’t be used for its document'
+		);
+		expect(
+			markdownDetail( 'date_not_used', {
+				kinds: { property: 1 },
+				labels: [ 'updated' ],
+				count: 1,
+			} )
+		).toMatch( 'updated' );
 	} );
 
 	it( 'says what importing again added', () => {

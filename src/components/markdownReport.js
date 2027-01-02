@@ -54,6 +54,17 @@ export function markdownLabel( reason, count ) {
 				),
 				count
 			);
+		case 'date_not_used':
+			return sprintf(
+				/* translators: %d: number of dates in the files that aren't the document's, because they can't be read or haven't come yet */
+				_n(
+					'%d date that couldn’t be used for its document',
+					'%d dates that couldn’t be used for their documents',
+					count,
+					'cortext'
+				),
+				count
+			);
 		default:
 			return reasonLabel( reason, count );
 	}

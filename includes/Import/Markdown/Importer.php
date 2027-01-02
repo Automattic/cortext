@@ -807,7 +807,11 @@ final class Importer {
 				$this->note_made( $index, $id, self::IS_NEW );
 				++$this->progress['created'];
 			}
-			$mark = fn( $post ) => $this->marked( $post, array( self::META_PENDING => $this->upload->id() . ':text' ) );
+			$meta = array( self::META_PENDING => $this->upload->id() . ':text' );
+			if ( null !== $found['created'] ) {
+				$meta[ Document::CREATED_BEFORE_IMPORT_META ] = '1';
+			}
+			$mark = fn( $post ) => $this->marked( $post, $meta );
 			add_filter( 'rest_pre_insert_' . Document::POST_TYPE, $mark );
 			if ( null !== $found['edited'] ) {
 				$this->edited[ $id ] = $found['edited'];
@@ -984,6 +988,7 @@ final class Importer {
 		delete_post_meta( $id, self::META_PENDING );
 		delete_post_meta( $id, self::META_LEFT_OUT );
 		delete_post_meta( $id, Document::IMPORTED_META );
+		delete_post_meta( $id, Document::CREATED_BEFORE_IMPORT_META );
 	}
 
 	/**

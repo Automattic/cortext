@@ -166,6 +166,52 @@ describe( 'DocumentEditedInfo', () => {
 		);
 	} );
 
+	it( 'says when a document that came with its date was imported', () => {
+		mockRecord = {
+			...untouched,
+			imported_at: '2026-11-30T11:00:00+00:00',
+			created_before_import: true,
+		};
+
+		const { container } = render( <DocumentEditedInfo postId={ 5 } /> );
+		fireEvent.click( screen.getByRole( 'button' ) );
+
+		expect( container.querySelector( 'dl' ) ).toHaveTextContent(
+			'Createdadmin · Nov 3Importedan hour ago'
+		);
+	} );
+
+	it( 'says once when a document without a date was imported', () => {
+		mockRecord = {
+			...untouched,
+			created_at: '2026-11-30T10:59:58+00:00',
+			modified_at: '2026-11-30T10:59:58+00:00',
+			imported_at: '2026-11-30T11:00:00+00:00',
+			created_before_import: false,
+		};
+
+		const { container, rerender } = render(
+			<DocumentEditedInfo postId={ 5 } />
+		);
+		fireEvent.click(
+			screen.getByRole( 'button', {
+				name: 'Imported an hour ago by admin',
+			} )
+		);
+		expect( container.querySelector( 'dl' ) ).toHaveTextContent(
+			/^Importedadmin · an hour ago$/
+		);
+
+		mockRecord = {
+			...mockRecord,
+			modified_at: '2026-11-30T11:50:00+00:00',
+		};
+		rerender( <DocumentEditedInfo postId={ 5 } /> );
+		expect( container.querySelector( 'dl' ) ).toHaveTextContent(
+			/^Last editedadmin · 10 minutes agoImportedadmin · an hour ago$/
+		);
+	} );
+
 	it( 'lists only the creation when nobody has edited it since', () => {
 		mockRecord = untouched;
 

@@ -53,6 +53,7 @@ const SUMMARY = {
 	pages: 0,
 	collections: 1,
 	files: 2,
+	dated: 3,
 	properties: [ 'tags', 'status' ],
 	with_properties: 2,
 	collection: 'mem-export',
@@ -137,6 +138,11 @@ describe( 'MarkdownImport', () => {
 		expect( left ).not.toBeVisible();
 		await press( 'See which' );
 		expect( left ).toBeVisible();
+		expect(
+			screen.getByText(
+				'3 documents take their created and last edited dates from their files.'
+			)
+		).toBeVisible();
 
 		await press( 'Import 4 documents' );
 		expect(
@@ -191,12 +197,18 @@ describe( 'MarkdownImport', () => {
 	it( 'asks nothing when no file has properties', async () => {
 		mockServer.uploadMarkdown.mockResolvedValue( {
 			id: 'md-1',
-			summary: { ...SUMMARY, properties: [], with_properties: 0 },
+			summary: {
+				...SUMMARY,
+				dated: 0,
+				properties: [],
+				with_properties: 0,
+			},
 		} );
 		render( <Screen /> );
 		await chooseFile();
 		await button( 'Import 4 documents' );
 		expect( screen.queryByRole( 'checkbox' ) ).toBeNull();
+		expect( screen.queryByText( /last edited dates/ ) ).toBeNull();
 	} );
 
 	it( 'says why the files couldn’t be read and lets choose others', async () => {

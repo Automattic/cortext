@@ -2348,7 +2348,8 @@ final class RowsController {
 		if ( $include_imported_at && 'edit' === $context ) {
 			$imported_at = $this->format_gmt_date( (string) get_post_meta( $post->ID, Document::IMPORTED_META, true ) );
 			if ( '' !== $imported_at ) {
-				$data['imported_at'] = $imported_at;
+				$data['imported_at']           = $imported_at;
+				$data['created_before_import'] = (bool) get_post_meta( $post->ID, Document::CREATED_BEFORE_IMPORT_META, true );
 			}
 		}
 		if ( $include_created_by ) {

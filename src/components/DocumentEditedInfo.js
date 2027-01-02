@@ -50,14 +50,19 @@ function datePart( moment, now ) {
  * Works out what the document's history button says: a short label for its
  * tooltip, and who created and last edited it for its popover. A document
  * nobody has edited since it was created only says when it was created, so
- * the same person and date don't show twice.
+ * the same person and date don't show twice. An imported one says when that
+ * was too if its file had a creation date, and otherwise says it instead of
+ * when it was created, which is the same moment.
  *
- * @param {Object} record Document record with the created/modified fields.
+ * @param {Object} record Document record with the created, modified and
+ *                        imported fields.
  * @param {Date}   now    Moment the relative dates count from.
- * @return {Object|null} `{ label, created, edited }`, or null when the record
- *                       has no creation date yet. `created` and `edited` hold
- *                       `{ by, iso, short, full }`; `edited` is null when it
- *                       would repeat the creation.
+ * @return {Object|null} `{ label, created, edited, imported, isCreatedByImport }`,
+ *                       or null when the record has no creation date yet. The
+ *                       dates hold `{ by, iso, short, full }`; `edited` is null
+ *                       when it would repeat the creation, and `imported` when
+ *                       the document was made in Cortext. `imported` only has
+ *                       `by` when it stands in for `created`.
  */
 export function documentEditedInfo( record, now = new Date() ) {
 	const createdAt = parseDate( record?.created_at );
@@ -77,6 +82,17 @@ export function documentEditedInfo( record, now = new Date() ) {
 			? { by: record.modified_by || '', ...datePart( modifiedAt, now ) }
 			: null;
 
+	const importedAt = parseDate( record.imported_at );
+	const isCreatedByImport = Boolean(
+		importedAt && ! record.created_before_import
+	);
+	const imported = importedAt
+		? {
+				by: isCreatedByImport ? created.by : '',
+				...datePart( importedAt, now ),
+		  }
+		: null;
+
 	let label;
 	if ( edited ) {
 		label = edited.by
@@ -90,6 +106,19 @@ export function documentEditedInfo( record, now = new Date() ) {
 					/* translators: %s: when the document was last edited, e.g. "2 hours ago" or "Nov 3" */
 					__( 'Edited %s', 'cortext' ),
 					edited.short
+			  );
+	} else if ( isCreatedByImport ) {
+		label = imported.by
+			? sprintf(
+					/* translators: 1: when the document was imported, e.g. "2 hours ago" or "Nov 3", 2: name of who imported it */
+					__( 'Imported %1$s by %2$s', 'cortext' ),
+					imported.short,
+					imported.by
+			  )
+			: sprintf(
+					/* translators: %s: when the document was imported, e.g. "2 hours ago" or "Nov 3" */
+					__( 'Imported %s', 'cortext' ),
+					imported.short
 			  );
 	} else {
 		label = created.by
@@ -105,7 +134,7 @@ export function documentEditedInfo( record, now = new Date() ) {
 					created.short
 			  );
 	}
-	return { label, created, edited };
+	return { label, created, edited, imported, isCreatedByImport };
 }
 
 function Entry( { title, entry } ) {
@@ -145,8 +174,8 @@ export function useDocumentEditedInfo( postId ) {
 }
 
 /**
- * The "Last edited" and "Created" lines, in the peek's clock popover and the
- * editor's document details.
+ * The "Last edited", "Created" and "Imported" lines, in the peek's clock
+ * popover and the editor's document details.
  *
  * @param {Object} props
  * @param {Object} props.info Output of `documentEditedInfo()`.
@@ -160,10 +189,18 @@ export function DocumentEditedDetails( { info } ) {
 					entry={ info.edited }
 				/>
 			) : null }
-			<Entry
-				title={ __( 'Created', 'cortext' ) }
-				entry={ info.created }
-			/>
+			{ info.isCreatedByImport ? null : (
+				<Entry
+					title={ __( 'Created', 'cortext' ) }
+					entry={ info.created }
+				/>
+			) }
+			{ info.imported ? (
+				<Entry
+					title={ __( 'Imported', 'cortext' ) }
+					entry={ info.imported }
+				/>
+			) : null }
 		</dl>
 	);
 }

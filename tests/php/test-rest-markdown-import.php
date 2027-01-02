@@ -261,6 +261,7 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 
 		$id   = $this->document( 'Idea' );
 		$post = get_post( $id );
+		$this->assertSame( '1', get_post_meta( $id, Document::CREATED_BEFORE_IMPORT_META, true ) );
 		$this->assertSame( array( $created, $edited ?? $created ), array( $post->post_date_gmt, $post->post_modified_gmt ) );
 		$this->assertSame( array( get_date_from_gmt( $created ), get_date_from_gmt( $edited ?? $created ) ), array( $post->post_date, $post->post_modified ) );
 		$this->assertSame( 'private', $post->post_status );
@@ -352,6 +353,7 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 
 		$this->assertSame( array( 'created' ), $this->report()[ Report::DATE_NOT_USED ] );
 		$this->assertEqualsWithDelta( time(), strtotime( get_post( $this->document( 'Idea' ) )->post_date_gmt . ' UTC' ), 60 );
+		$this->assertSame( '', get_post_meta( $this->document( 'Idea' ), Document::CREATED_BEFORE_IMPORT_META, true ) );
 	}
 
 	public function test_only_people_who_edit_an_imported_document_see_when_that_was(): void {
@@ -367,6 +369,9 @@ final class Test_Rest_Markdown_Import extends BaseTestCase {
 
 		$this->assertEqualsWithDelta( time(), strtotime( $read( $lisbon, 'edit' )['imported_at'] ), 60 );
 		$this->assertStringStartsWith( '2024-05-06T07:08:09', $read( $lisbon, 'edit' )['created_at'] );
+		$this->assertTrue( $read( $lisbon, 'edit' )['created_before_import'] );
+		$this->assertFalse( $read( $this->document( 'Bread' ), 'edit' )['created_before_import'] );
+		$this->assertArrayNotHasKey( 'created_before_import', $read( $lisbon, 'view' ) );
 		$this->assertArrayNotHasKey( 'imported_at', $read( $lisbon, 'view' ) );
 		$this->assertArrayNotHasKey( 'imported_at', $read( $made, 'edit' ) );
 		foreach ( array( 'Export', 'Trips', 'Properties' ) as $holder ) {
