@@ -10,6 +10,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests\Database;
 
+use Cortext\Collections\ViewConfig;
 use Cortext\Editor\RevisionThrottle;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFingerprint;
@@ -42,6 +43,18 @@ final class Test_Outdated_Document extends TestCase {
 		add_post_meta( $this->post_id, 'field-1', '7' );
 
 		$this->assertSame( $modified, get_post( $this->post_id )->post_modified_gmt );
+		$this->assertNotSame( $before, $this->fingerprint() );
+	}
+
+	public function test_saving_the_views_leaves_the_fingerprint_alone(): void {
+		$before = $this->fingerprint();
+		$saved  = ViewConfig::save( $this->post_id, ViewConfig::defaults() );
+
+		$this->assertTrue( $saved );
+		$this->assertNotNull( ViewConfig::saved( $this->post_id ) );
+		$this->assertSame( $before, $this->fingerprint() );
+
+		$this->write( 'Text from elsewhere' );
 		$this->assertNotSame( $before, $this->fingerprint() );
 	}
 

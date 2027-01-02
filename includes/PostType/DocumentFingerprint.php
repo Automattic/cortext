@@ -19,6 +19,7 @@ namespace Cortext\PostType;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Collections\ViewConfig;
 use WP_Post;
 
 final class DocumentFingerprint {
@@ -55,10 +56,12 @@ final class DocumentFingerprint {
 	 * @param WP_Post $post Document.
 	 */
 	public static function of( WP_Post $post ): string {
-		// Protected keys hold bookkeeping, such as the lock itself.
+		// Protected keys hold bookkeeping, such as the lock itself. A
+		// collection's views don't come with the document: they're saved apart,
+		// with their own version, and the app saves them just by opening it.
 		$meta = array_filter(
 			(array) get_post_meta( $post->ID ),
-			static fn( $key ): bool => ! str_starts_with( (string) $key, '_' ),
+			static fn( $key ): bool => ! str_starts_with( (string) $key, '_' ) && ViewConfig::META_KEY !== $key,
 			ARRAY_FILTER_USE_KEY
 		);
 		ksort( $meta );
