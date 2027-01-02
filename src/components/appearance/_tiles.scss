@@ -170,7 +170,7 @@
 	// The one way a picked swatch or tile is marked: a ring in the strong
 	// ink, apart from it.
 	&__tile.is-selected .cortext-thumbnail {
-		box-shadow: 0 0 0 2px var(--cortext-sidebar-surface), 0 0 0 4px var(--cortext-text-strong);
+		box-shadow: 0 0 0 2px var(--cortext-shell-surface), 0 0 0 4px var(--cortext-text-strong);
 	}
 
 	&__radio:focus-visible + &__tile-label .cortext-thumbnail {

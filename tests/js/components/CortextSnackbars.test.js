@@ -3,6 +3,7 @@ import { dispatch } from '@wordpress/data';
 import { store as noticesStore } from '@wordpress/notices';
 
 import CortextSnackbars from '../../../src/components/CortextSnackbars';
+import { updateAppearanceState } from '../../../src/theming/appearanceStore';
 
 const snackbar = { type: 'snackbar' };
 
@@ -51,5 +52,33 @@ describe( 'CortextSnackbars', () => {
 			);
 			expect( undo ).toBeInTheDocument();
 		}
+	} );
+
+	it( 'shows over the app while the app is only a preview', () => {
+		render(
+			<>
+				<div data-testid="app">
+					<CortextSnackbars />
+				</div>
+				<div className="cortext-app-preview" data-testid="preview" />
+			</>
+		);
+		act( () => {
+			updateAppearanceState( { isPreviewing: true } );
+			dispatch( noticesStore ).createSuccessNotice( 'Palette deleted.', {
+				...snackbar,
+				id: 'cortext-palette-deleted',
+			} );
+		} );
+
+		const getShown = () =>
+			screen.getByText( 'Palette deleted.', {
+				selector: '.components-snackbar__content',
+			} );
+		expect( screen.getByTestId( 'preview' ) ).toContainElement(
+			getShown()
+		);
+		act( () => updateAppearanceState( { isPreviewing: false } ) );
+		expect( screen.getByTestId( 'app' ) ).toContainElement( getShown() );
 	} );
 } );

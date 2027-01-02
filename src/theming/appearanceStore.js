@@ -5,7 +5,8 @@ import { resolvePalette } from './variants';
 // What the Appearance view shares with the rest of the app, outside React
 // state so documents it doesn't render (the canvas iframes) can follow it:
 //
-// - `isOpen`: the Appearance view is showing in the sidebar.
+// - `isOpen`: Appearance is showing, beside the app.
+// - `isFromSettings`: it was opened from Settings, so that's where it goes back.
 // - `isPreviewing`: the app is a small preview of itself beside the choices
 //   that change it (see AppPreview).
 // - `hasNothingToPreview`: there's no document yet, so a preview only has the
@@ -29,6 +30,7 @@ import { resolvePalette } from './variants';
 const listeners = new Set();
 let state = {
 	isOpen: false,
+	isFromSettings: false,
 	isPreviewing: false,
 	hasNothingToPreview: null,
 	previewTarget: 'page',

@@ -12,7 +12,8 @@ import { SlotFillProvider } from '@wordpress/components';
 import AppearanceProvider, {
 	SidebarThemeProvider,
 } from './components/AppearanceProvider';
-import AppearancePreview from './components/appearance/AppearancePreview';
+import Appearance from './components/appearance/Appearance';
+import ReadersPreview from './components/appearance/ReadersPreview';
 import Sidebar from './components/Sidebar';
 import EntityRoute from './router/EntityRoute';
 import CommandPalette from './components/CommandPalette';
@@ -29,6 +30,7 @@ import { RecentsProvider } from './hooks/useRecents';
 import { WorkspaceHomeProvider } from './hooks/useWorkspaceHome';
 import Tour from './tour/Tour';
 import { TourProvider } from './tour/TourContext';
+import { useAppearanceState } from './theming/appearanceStore';
 import { unlock } from './lock-unlock';
 import { carryPinnedPeek, stringifySearch } from './router/peekSearch';
 
@@ -50,6 +52,7 @@ function RootLayout() {
 	const drawer = useSidebarDrawer( canvasRef );
 	const { isDrawer, toggle: toggleDrawer } = drawer;
 	const toggleSidebar = isDrawer ? toggleDrawer : toggleCollapsed;
+	const { isPreviewing } = useAppearanceState();
 
 	// For touch styles shared with the canvas, which gets the same attribute.
 	useLayoutEffect( () => {
@@ -60,6 +63,9 @@ function RootLayout() {
 	}, [ isDrawer ] );
 
 	useEffect( () => {
+		if ( isPreviewing ) {
+			return;
+		}
 		const onKeyDown = ( event ) => {
 			if ( event.key !== '\\' || ! ( event.metaKey || event.ctrlKey ) ) {
 				return;
@@ -80,7 +86,7 @@ function RootLayout() {
 		};
 		window.addEventListener( 'keydown', onKeyDown );
 		return () => window.removeEventListener( 'keydown', onKeyDown );
-	}, [ toggleSidebar ] );
+	}, [ isPreviewing, toggleSidebar ] );
 
 	return (
 		<AppearanceProvider>
@@ -101,8 +107,11 @@ function RootLayout() {
 										>
 											<SidebarThemeProvider>
 												<Sidebar
+													// The preview shows it even to someone who keeps it folded.
 													collapsed={
-														! isDrawer && collapsed
+														! isDrawer &&
+														collapsed &&
+														! isPreviewing
 													}
 													drawer={ drawer }
 													width={ width }
@@ -130,9 +139,7 @@ function RootLayout() {
 													? { inert: '' }
 													: {} ) }
 											>
-												<SidebarThemeProvider>
-													<AppearancePreview />
-												</SidebarThemeProvider>
+												<ReadersPreview />
 												<EntityRoute
 													history={ router.history }
 													onOpenSidebar={
@@ -144,6 +151,7 @@ function RootLayout() {
 											</main>
 											<DocumentPeekLayer />
 										</div>
+										<Appearance canvasRef={ canvasRef } />
 										<TourProvider>
 											<CommandPalette
 												canvasRef={ canvasRef }

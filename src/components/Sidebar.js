@@ -47,13 +47,7 @@ import SidebarResizeHandle from './SidebarResizeHandle';
 import SidebarRecents from './SidebarRecents';
 import SidebarSection from './SidebarSection';
 import SidebarSettingsNav from './SidebarSettingsNav';
-import AppearanceSidebar, {
-	closeAppearance,
-} from './appearance/AppearanceSidebar';
-import {
-	updateAppearanceState,
-	useAppearanceState,
-} from '../theming/appearanceStore';
+import { updateAppearanceState } from '../theming/appearanceStore';
 import { SidebarListSkeleton } from './Skeleton';
 import LifecycleSidebar from './lifecycle/LifecycleSidebar';
 import { ARCHIVED, TRASH } from './lifecycle/lifecycleStates';
@@ -271,13 +265,8 @@ export default function Sidebar( {
 	const lifecycleState =
 		[ TRASH, ARCHIVED ].find( ( state ) => state.isUri( routeUri ) ) ??
 		null;
-	// Appearance takes over the sidebar without changing the route, so the
-	// main area keeps showing the page you were on as its preview.
-	const { isOpen: isAppearanceOpen } = useAppearanceState();
 	let sidebarMode = 'main';
-	if ( isAppearanceOpen ) {
-		sidebarMode = 'appearance';
-	} else if ( isSettingsMode ) {
+	if ( isSettingsMode ) {
 		sidebarMode = 'settings';
 	} else if ( lifecycleState ) {
 		sidebarMode = lifecycleState.name;
@@ -286,16 +275,12 @@ export default function Sidebar( {
 		? Number( parseSplatUri( routeUri ).tail ) || null
 		: null;
 
-	const isSidebarHidden = collapsed || ( isDrawer && ! isDrawerOpen );
 	// Opening something from the drawer uncovers it. Settings, Trash and
 	// Archived list their pages in the sidebar, so it stays for those lists,
-	// even as Trash and Archived select an item on their own, and for
-	// Appearance, which moves back to the page it previews. Going back from
+	// even as Trash and Archived select an item on their own. Going back from
 	// any of them shows the main sidebar again.
 	const isSidebarList =
-		isAppearanceOpen ||
-		routeUri === SETTINGS_URI ||
-		Boolean( lifecycleState );
+		routeUri === SETTINGS_URI || Boolean( lifecycleState );
 	const isSidebarListRef = useRef( isSidebarList );
 	isSidebarListRef.current = isSidebarList;
 	const isGoingBackRef = useRef( false );
@@ -332,8 +317,6 @@ export default function Sidebar( {
 	// lists them to create a document from one, with `input` such as a parent.
 	const [ templatesModal, setTemplatesModal ] = useState( null );
 	const [ movingRecord, setMovingRecord ] = useState( null );
-	const [ isAppearanceFromSettings, setIsAppearanceFromSettings ] =
-		useState( false );
 	const returnUriRef = useReturnUri(
 		routeUri,
 		isSettingsMode || Boolean( lifecycleState )
@@ -365,11 +348,7 @@ export default function Sidebar( {
 	// From Settings, the main area goes back to where you were, so it can
 	// show that page as the preview.
 	const openAppearance = useCallback( () => {
-		if ( collapsed ) {
-			onToggleCollapsed?.();
-		}
 		let previewUri = routeUri;
-		setIsAppearanceFromSettings( isSettingsMode );
 		if ( isSettingsMode ) {
 			previewUri = returnUriRef.current ?? '';
 			navigate(
@@ -378,27 +357,14 @@ export default function Sidebar( {
 					: { to: '/' }
 			);
 		}
+		closeDrawer();
 		updateAppearanceState( {
 			isOpen: true,
+			isFromSettings: isSettingsMode,
 			asPublished: false,
 			previewTarget: previewUri ? 'page' : 'sample',
 		} );
-	}, [
-		collapsed,
-		isSettingsMode,
-		navigate,
-		onToggleCollapsed,
-		returnUriRef,
-		routeUri,
-	] );
-	// Back from Appearance goes where it was opened from. Settings opens
-	// again over the page that was previewed, its own way back.
-	const leaveAppearance = useCallback( () => {
-		closeAppearance();
-		if ( isAppearanceFromSettings ) {
-			openSettings();
-		}
-	}, [ isAppearanceFromSettings, openSettings ] );
+	}, [ closeDrawer, isSettingsMode, navigate, returnUriRef, routeUri ] );
 	const openLifecycle = useCallback(
 		( state ) => {
 			if ( lifecycleState === state ) {
@@ -520,20 +486,10 @@ export default function Sidebar( {
 			  )
 			: __( 'Trash', 'cortext' );
 
-	// Appearance has no rail: folding or closing the sidebar leaves it. Every
-	// pick is already saved, so only the preview goes.
-	useEffect( () => {
-		if ( isSidebarHidden && isAppearanceOpen ) {
-			closeAppearance();
-		}
-	}, [ isSidebarHidden, isAppearanceOpen ] );
-
-	// Escape goes back from Appearance, Settings, Trash or Archived, the
-	// views that take over the sidebar.
+	// Escape goes back from Settings, Trash or Archived, the views that take
+	// over the sidebar.
 	let closeOverlayMode = null;
-	if ( isAppearanceOpen ) {
-		closeOverlayMode = leaveAppearance;
-	} else if ( isSettingsMode || lifecycleState ) {
+	if ( isSettingsMode || lifecycleState ) {
 		closeOverlayMode = closeOverlayView;
 	}
 	if ( isDrawer ) {
@@ -1374,15 +1330,6 @@ export default function Sidebar( {
 						onOpenAppearance={ openAppearance }
 						onPick={ closeDrawer }
 					/>
-				</div>
-				<div
-					className="cortext-sidebar__view cortext-sidebar__view--appearance"
-					aria-hidden={ ! isAppearanceOpen }
-					{ ...( isAppearanceOpen ? {} : { inert: '' } ) }
-				>
-					{ isAppearanceOpen && (
-						<AppearanceSidebar onBack={ leaveAppearance } />
-					) }
 				</div>
 				<div
 					className="cortext-sidebar__view cortext-sidebar__view--lifecycle"

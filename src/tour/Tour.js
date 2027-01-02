@@ -23,6 +23,7 @@ import { definesTrait } from '../documents/capabilities';
 import isEditableTarget from '../hooks/isEditableTarget';
 import { parseTarget } from '../router/entityRouteReducer';
 import { isPublicWebAffordancesEnabled } from '../settings';
+import { useAppearanceState } from '../theming/appearanceStore';
 import { resolveAnchor, sameRect } from './anchors';
 import STEPS from './steps';
 import Onboarding from './Onboarding';
@@ -577,7 +578,10 @@ function PendingTour() {
 		} ),
 		[ screen, lifecycle, isCollection, navigations, settled, hiddenAt ]
 	);
-	const { step, anchor } = useShownStep( tour, context );
+	const shown = useShownStep( tour, context );
+	// Tips point at the app, which is only there to look at in Appearance.
+	const { isOpen: isAppearanceOpen } = useAppearanceState();
+	const { step, anchor } = isAppearanceOpen ? {} : shown;
 	const hide = useMemo(
 		() => () => setHiddenAt( navigations ),
 		[ navigations ]

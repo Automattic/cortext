@@ -158,6 +158,8 @@
 	box-sizing: border-box;
 	// Some interfaces leave their switches unfilled; over the gray they fill.
 	--cortext-group-surface: var(--cortext-backdrop-raised);
+	// Its links sit right on the gray, whatever the look.
+	--cortext-button-text: var(--cortext-backdrop-text);
 
 	.is-beside > & {
 		top: calc((100dvh * (1 - var(--cortext-app-preview-scale)) - var(--cortext-app-preview-bar)) / 2);
