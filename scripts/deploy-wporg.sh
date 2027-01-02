@@ -152,6 +152,7 @@ if [ "$deploy_scope" = release ]; then
 		--clobber
 
 	assert_file "$zip_path"
+	"$root_dir/scripts/verify-plugin-zip.sh" "$zip_path" "$repo"
 	unzip -q "$zip_path" -d "$unpack_dir"
 
 	plugin_dir="$unpack_dir/cortext"
