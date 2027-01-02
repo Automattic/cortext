@@ -19,6 +19,7 @@ namespace Cortext\Collections;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Block\DataView;
+use Cortext\MetaSwap;
 use WP_Error;
 
 final class ViewConfig {
@@ -93,15 +94,7 @@ final class ViewConfig {
 		if ( md5( $stored ) !== $version ) {
 			return self::conflict();
 		}
-		if ( $stored === $encoded ) {
-			return true;
-		}
-
-		// Only replaces the value just read: another save can land in between.
-		$saved = '' === $stored
-			? add_post_meta( $collection_id, self::META_KEY, wp_slash( $encoded ), true )
-			: update_post_meta( $collection_id, self::META_KEY, wp_slash( $encoded ), $stored );
-		return $saved ? true : self::conflict();
+		return MetaSwap::replace( $collection_id, self::META_KEY, $stored, $encoded ) ? true : self::conflict();
 	}
 
 	/**

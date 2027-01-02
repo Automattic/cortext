@@ -74,6 +74,20 @@ export function normalizeDetailLayout( fields, layout ) {
 	};
 }
 
+// A saved layout, ready to change. It keeps the properties only the layout
+// names, such as one just added in another session.
+export function editableDetailLayout( fields, layout ) {
+	return normalizeDetailLayout(
+		[
+			...fields,
+			...( rawEntries( layout ) ?? [] ).map( ( { field } ) => ( {
+				id: field,
+			} ) ),
+		],
+		layout
+	);
+}
+
 export function detailLayoutMetaFromEntries( entries ) {
 	const seen = new Set();
 	return {
@@ -104,9 +118,10 @@ export function detailFieldsFromEntries( fields, entries ) {
 
 export function reorderVisibleDetailEntries( entries, activeField, overField ) {
 	const safeEntries = Array.isArray( entries ) ? entries : [];
-	const visibleEntries = safeEntries.filter(
-		( entry ) => entry?.visible !== false
-	);
+	// Another session can hide the property this one drops on.
+	const isInOrder = ( entry ) =>
+		entry?.visible !== false || entry.field === overField;
+	const visibleEntries = safeEntries.filter( isInOrder );
 	const from = visibleEntries.findIndex(
 		( entry ) => entry.field === activeField
 	);
@@ -123,6 +138,6 @@ export function reorderVisibleDetailEntries( entries, activeField, overField ) {
 	reorderedVisibleEntries.splice( to, 0, moved );
 
 	return safeEntries.map( ( entry ) =>
-		entry?.visible === false ? entry : reorderedVisibleEntries.shift()
+		isInOrder( entry ) ? reorderedVisibleEntries.shift() : entry
 	);
 }

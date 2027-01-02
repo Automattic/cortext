@@ -331,6 +331,53 @@ final class Test_Simultaneous_Saves extends TestCase {
 		$this->assertSame( 'Older text', $data['post_content'] );
 	}
 
+	public function test_refuses_a_property_layout_when_someone_else_saves_theirs_right_before_the_write(): void {
+		$layout = fn( bool $visible ): array => array(
+			'fields' => array(
+				array(
+					'field'   => "field-{$this->field_id}",
+					'visible' => $visible,
+				),
+			),
+		);
+		$start  = $layout( true );
+		$theirs = array( 'fields' => array() );
+		add_post_meta( $this->collection_id, 'cortext_detail_layout', $start );
+
+		$raced   = false;
+		$race    = function ( $check, int $id, string $key ) use ( $theirs, &$raced ) {
+			if ( ! $raced && $id === $this->collection_id && 'cortext_detail_layout' === $key ) {
+				$raced = true;
+				global $wpdb;
+				$wpdb->update(
+					$wpdb->postmeta,
+					array( 'meta_value' => maybe_serialize( $theirs ) ),
+					array(
+						'post_id'  => $id,
+						'meta_key' => $key,
+					)
+				);
+			}
+			return $check;
+		};
+		$request = new WP_REST_Request( 'POST', "/wp/v2/crtxt_documents/{$this->collection_id}" );
+		$request->set_body_params(
+			array(
+				'meta'                       => array( 'cortext_detail_layout' => $layout( false ) ),
+				'cortext_detail_layout_from' => $start,
+			)
+		);
+		add_filter( 'update_post_metadata', $race, 10, 3 );
+		$response = rest_do_request( $request );
+		remove_filter( 'update_post_metadata', $race, 10 );
+
+		$this->assertTrue( $raced );
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( $theirs, $response->get_data()['data']['layout'] );
+		wp_cache_flush();
+		$this->assertSame( $theirs, get_post_meta( $this->collection_id, 'cortext_detail_layout', true ) );
+	}
+
 	private function save_property( string $value ): array {
 		return $this->send( 'POST', "/wp/v2/crtxt_documents/{$this->row_id}", array( 'meta' => array( "field-{$this->field_id}" => $value ) ) );
 	}

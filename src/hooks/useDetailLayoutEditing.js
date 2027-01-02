@@ -1,21 +1,32 @@
 import { __ } from '@wordpress/i18n';
 import { store as coreStore } from '@wordpress/core-data';
-import { useDispatch, useSelect } from '@wordpress/data';
-import { useCallback, useEffect, useMemo, useState } from '@wordpress/element';
+import { useRegistry, useSelect } from '@wordpress/data';
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from '@wordpress/element';
 
 import { HIDDEN_PROPERTIES_DROP_TARGET } from '../components/RowProperties';
 import { TITLE_FIELD_ID } from '../components/dataViewColumns';
 import {
 	detailFieldsFromEntries,
 	detailLayoutMetaFromEntries,
+	editableDetailLayout,
 	reorderVisibleDetailEntries,
 } from './detailLayout';
+import saveDetailLayout from './saveDetailLayout';
 
-function entriesWithHiddenLast( entries ) {
+// `stayingField` keeps its place even when it is hidden.
+function entriesWithHiddenLast( entries, stayingField = null ) {
 	const safeEntries = Array.isArray( entries ) ? entries : [];
+	const staysInPlace = ( entry ) =>
+		entry?.visible !== false || entry.field === stayingField;
 	return [
-		...safeEntries.filter( ( entry ) => entry?.visible !== false ),
-		...safeEntries.filter( ( entry ) => entry?.visible === false ),
+		...safeEntries.filter( staysInPlace ),
+		...safeEntries.filter( ( entry ) => ! staysInPlace( entry ) ),
 	];
 }
 
@@ -45,6 +56,24 @@ function reconcileOptimisticEntries( optimisticEntries, currentEntries ) {
 		}
 	}
 	return reconciledEntries;
+}
+
+function isEntryVisible( entries, fieldId ) {
+	return entries.some(
+		( entry ) => entry.field === fieldId && entry.visible !== false
+	);
+}
+
+// Shows or hides a property. The same entries when it already is that way.
+function setEntryVisible( entries, fieldId, visible ) {
+	return entries.some(
+		( entry ) =>
+			entry.field === fieldId && ( entry.visible !== false ) !== visible
+	)
+		? entries.map( ( entry ) =>
+				entry.field === fieldId ? { ...entry, visible } : entry
+		  )
+		: entries;
 }
 
 function reorderDetailLayoutEntries( entries, activeField, overField ) {
@@ -98,7 +127,8 @@ export default function useDetailLayoutEditing( {
 } ) {
 	const [ optimisticEntries, setOptimisticEntries ] = useState( null );
 	const [ saveError, setSaveError ] = useState( null );
-	const { saveEntityRecord } = useDispatch( coreStore );
+	const lastSaveRef = useRef( null );
+	const registry = useRegistry();
 
 	const canEditLayout = useSelect(
 		( select ) =>
@@ -157,67 +187,65 @@ export default function useDetailLayoutEditing( {
 		}
 	}, [ isLayoutEditing ] );
 
-	const saveLayoutEntries = useCallback(
-		async ( nextEntries ) => {
-			if ( ! collectionId || ! canEditLayout ) {
+	const layoutEntries = useMemo(
+		() => reconcileOptimisticEntries( optimisticEntries, currentEntries ),
+		[ currentEntries, optimisticEntries ]
+	);
+
+	// `change` turns some entries into others. It runs on the ones on screen,
+	// and again on the saved ones, which another session may have changed.
+	const saveLayoutChange = useCallback(
+		async ( change ) => {
+			const nextEntries = change( layoutEntries );
+			if (
+				! collectionId ||
+				! canEditLayout ||
+				nextEntries === layoutEntries
+			) {
 				return;
 			}
-			const previousOptimisticEntries = optimisticEntries;
+			const save = {};
+			lastSaveRef.current = save;
 			setOptimisticEntries( nextEntries );
 			setSaveError( null );
 			try {
-				await saveEntityRecord(
-					'postType',
-					'crtxt_document',
-					{
-						id: collectionId,
-						meta: {
-							cortext_detail_layout:
-								detailLayoutMetaFromEntries( nextEntries ),
-						},
-					},
-					{ throwOnError: true }
+				await saveDetailLayout( registry, collectionId, ( saved ) =>
+					detailLayoutMetaFromEntries(
+						change(
+							editableDetailLayout( layoutPropertyFields, saved )
+								.entries
+						)
+					)
 				);
 			} catch ( error ) {
-				setOptimisticEntries( previousOptimisticEntries );
 				setSaveError(
 					error?.message ??
 						__( "Couldn't save the property layout.", 'cortext' )
 				);
 			}
-		},
-		[ canEditLayout, collectionId, optimisticEntries, saveEntityRecord ]
-	);
-	const handleInlineLayoutReorder = useCallback(
-		( activeField, overField ) => {
-			if ( ! canEditLayout || isSavingLayout ) {
-				return;
+			// From here the collection holds it, with what others changed.
+			if ( lastSaveRef.current === save ) {
+				setOptimisticEntries( null );
 			}
-			const baseEntries = reconcileOptimisticEntries(
-				optimisticEntries,
-				currentEntries
-			);
-			const nextEntries = reorderVisibleDetailEntries(
-				baseEntries,
-				activeField,
-				overField
-			);
-			if ( nextEntries === baseEntries ) {
-				return;
-			}
-			saveLayoutEntries( nextEntries );
 		},
 		[
 			canEditLayout,
-			currentEntries,
-			isSavingLayout,
-			optimisticEntries,
-			saveLayoutEntries,
+			collectionId,
+			layoutEntries,
+			layoutPropertyFields,
+			registry,
 		]
 	);
-	const layoutEntries = useMemo(
-		() => reconcileOptimisticEntries( optimisticEntries, currentEntries ),
-		[ currentEntries, optimisticEntries ]
+	const handleInlineLayoutReorder = useCallback(
+		( activeField, overField ) => {
+			if ( isSavingLayout ) {
+				return;
+			}
+			saveLayoutChange( ( entries ) =>
+				reorderVisibleDetailEntries( entries, activeField, overField )
+			);
+		},
+		[ isSavingLayout, saveLayoutChange ]
 	);
 	const inlineLayoutFields = useMemo( () => {
 		return optimisticEntries
@@ -242,35 +270,39 @@ export default function useDetailLayoutEditing( {
 	}, [ layoutEntries, layoutFields ] );
 	const handleLayoutEditReorder = useCallback(
 		( activeField, overField ) => {
-			if ( ! canEditLayout ) {
-				return;
-			}
-			const visibleOrderEntries = entriesWithHiddenLast( layoutEntries );
-			const nextEntries = reorderDetailLayoutEntries(
-				visibleOrderEntries,
-				activeField,
-				overField
+			const reorder = ( entries, stayingField ) => {
+				const ordered = entriesWithHiddenLast( entries, stayingField );
+				const next = reorderDetailLayoutEntries(
+					ordered,
+					activeField,
+					overField
+				);
+				return next === ordered ? entries : next;
+			};
+			// Dropping among the hidden ones hides it. That is settled here,
+			// whatever happened to the property it was dropped on.
+			const isVisible = isEntryVisible(
+				reorder( layoutEntries ),
+				activeField
 			);
-			if ( nextEntries === visibleOrderEntries ) {
-				return;
-			}
-			saveLayoutEntries( nextEntries );
+			saveLayoutChange( ( entries ) =>
+				setEntryVisible(
+					reorder( entries, isVisible ? overField : null ),
+					activeField,
+					isVisible
+				)
+			);
 		},
-		[ canEditLayout, layoutEntries, saveLayoutEntries ]
+		[ layoutEntries, saveLayoutChange ]
 	);
 	const handleLayoutVisibilityToggle = useCallback(
 		( fieldId ) => {
-			if ( ! canEditLayout ) {
-				return;
-			}
-			const nextEntries = layoutEntries.map( ( entry ) =>
-				entry.field === fieldId
-					? { ...entry, visible: entry.visible === false }
-					: entry
+			const isVisible = ! isEntryVisible( layoutEntries, fieldId );
+			saveLayoutChange( ( entries ) =>
+				setEntryVisible( entries, fieldId, isVisible )
 			);
-			saveLayoutEntries( nextEntries );
 		},
-		[ canEditLayout, layoutEntries, saveLayoutEntries ]
+		[ layoutEntries, saveLayoutChange ]
 	);
 
 	const isLayoutEditingEnabled = isLayoutEditing && canEditLayout;

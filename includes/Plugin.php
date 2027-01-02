@@ -45,6 +45,7 @@ use Cortext\Media\CortextMedia;
 use Cortext\Media\MediaAccess;
 use Cortext\Media\MediaUses;
 use Cortext\PostType\ArchiveCascade;
+use Cortext\PostType\DetailLayoutGuard;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\PublishedOnPages;
@@ -129,6 +130,7 @@ final class Plugin {
 		( new DocumentFreeze() )->register();
 		( new PublishedOnPages() )->register();
 		( new DocumentPlacement() )->register();
+		( new DetailLayoutGuard() )->register();
 		( new KindOfBackfill() )->register();
 		( new Migrations() )->register();
 		( new DesktopTimeZone() )->register();

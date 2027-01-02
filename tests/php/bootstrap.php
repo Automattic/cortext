@@ -17,3 +17,14 @@ define( 'CORTEXT_URL', 'http://example.org/wp-content/plugins/cortext/' );
 define( 'CORTEXT_VERSION', 'test' );
 
 \WorDBless\Load::load();
+
+// WorDBless compares a previous value given as an array with the serialized one
+// it holds, so they never match. The database compares both serialized.
+add_filter(
+	'update_post_metadata',
+	static fn( $check, $post_id, $key, $value, $previous ) => is_array( $previous )
+		? update_post_meta( $post_id, $key, wp_slash( $value ), maybe_serialize( $previous ) )
+		: $check,
+	11,
+	5
+);
