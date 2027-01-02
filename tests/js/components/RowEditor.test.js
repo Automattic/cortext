@@ -19,6 +19,8 @@ jest.mock( '@wordpress/data', () => ( {
 	useDispatch: () => ( { resetPost: jest.fn() } ),
 } ) );
 
+jest.mock( '@wordpress/notices', () => ( { store: {} } ) );
+
 jest.mock( '@wordpress/editor', () => ( {
 	EditorProvider: ( { children } ) => <>{ children }</>,
 	store: {},
