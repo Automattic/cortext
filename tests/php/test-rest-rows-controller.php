@@ -1237,7 +1237,7 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 			array(
 				'trait'    => $fixture['collection_id'],
 				'shape'    => 'ids',
-				'per_page' => 101,
+				'per_page' => 201,
 			)
 		);
 		$this->assertSame( 200, $ids_response->get_status() );
@@ -1245,10 +1245,35 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$full_response = $this->query_rows(
 			array(
 				'trait'    => $fixture['collection_id'],
-				'per_page' => 101,
+				'per_page' => 201,
 			)
 		);
 		$this->assertSame( 400, $full_response->get_status() );
+	}
+
+	public function test_edit_context_allows_larger_pages_than_view_context(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$fixture = $this->create_collection_fixture( 'edit-large-page' );
+
+		$statuses = array();
+		foreach ( array( array( 'edit', 200 ), array( 'edit', 201 ), array( 'view', 101 ) ) as list( $context, $per_page ) ) {
+			$statuses[ "$context $per_page" ] = $this->query_rows(
+				array(
+					'trait'    => $fixture['collection_id'],
+					'context'  => $context,
+					'per_page' => $per_page,
+				)
+			)->get_status();
+		}
+
+		$this->assertSame(
+			array(
+				'edit 200' => 200,
+				'edit 201' => 400,
+				'view 101' => 400,
+			),
+			$statuses
+		);
 	}
 
 	public function test_ids_shape_reads_from_field_value_index_when_available(): void {

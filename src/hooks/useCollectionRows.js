@@ -11,7 +11,7 @@ import { fetchRemainingRows } from './fetchRemainingRows';
 // `/cortext/v1/rows`, outside core-data, so this hook manages its own fetch
 // state, exposes a manual refresh() handle, and patches rows from saves.
 
-const CLIENT_PER_PAGE = 100;
+const CLIENT_PER_PAGE = 200;
 const MANUAL_SORT_ID = 'manual';
 
 function serverFieldInfo( field ) {

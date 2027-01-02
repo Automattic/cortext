@@ -458,7 +458,7 @@ describe( 'useCollectionRows', () => {
 		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 1 ) );
 		expect( result.current.queryMode ).toBe( 'client' );
 		expect( lastRequestPath() ).toContain( 'page=1' );
-		expect( lastRequestPath() ).toContain( 'per_page=100' );
+		expect( lastRequestPath() ).toContain( 'per_page=200' );
 		expect( lastRequestPath() ).not.toContain( 'filters[0][field]' );
 		expect( lastRequestPath() ).not.toContain( 'sort[field]' );
 	} );
@@ -488,7 +488,7 @@ describe( 'useCollectionRows', () => {
 		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 1 ) );
 		expect( result.current.queryMode ).toBe( 'client' );
 		expect( lastRequestPath() ).toContain( 'page=1' );
-		expect( lastRequestPath() ).toContain( 'per_page=100' );
+		expect( lastRequestPath() ).toContain( 'per_page=200' );
 		expect( lastRequestPath() ).not.toContain( 'created_by' );
 	} );
 
@@ -1022,7 +1022,7 @@ describe( 'useCollectionRows', () => {
 		expect( plan.mode ).toBe( 'client' );
 		expect( plan.args.context ).toBe( 'edit' );
 		expect( plan.args.page ).toBe( 1 );
-		expect( plan.args.per_page ).toBe( 100 );
+		expect( plan.args.per_page ).toBe( 200 );
 		expect( plan.args[ 'sort[field]' ] ).toBeUndefined();
 		expect( plan.args[ 'sort[direction]' ] ).toBeUndefined();
 	} );
@@ -1041,7 +1041,7 @@ describe( 'useCollectionRows', () => {
 
 		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 1 ) );
 		expect( result.current.queryMode ).toBe( 'client' );
-		expect( lastRequestPath() ).toContain( 'per_page=100' );
+		expect( lastRequestPath() ).toContain( 'per_page=200' );
 	} );
 
 	it( 'does not refetch rows when the schema gains a scalar field', async () => {

@@ -1,11 +1,25 @@
 import { forwardRef, useCallback } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
-import { dragHandle } from '@wordpress/icons';
-import { Icon } from '@wordpress/components';
+import { Path, SVG } from '@wordpress/components';
 
 import { INTERACTIVE_DATA_VIEW_ITEM_IGNORE_SELECTOR } from '../dataViewItemLookup';
 import CardTitle from './CardTitle';
 import { canEditRow } from '../../documents/readOnly';
+
+// The `dragHandle` icon as one path instead of twelve. A large board draws
+// thousands of handles, and their paths would be most of its elements.
+const cardHandleIcon = (
+	<SVG
+		xmlns="http://www.w3.org/2000/svg"
+		viewBox="0 0 24 24"
+		width={ 16 }
+		height={ 16 }
+		stroke="currentColor"
+		strokeWidth="1.5"
+	>
+		<Path d="M9.25 5.75H8.75V6.25H9.25ZM9.25 11.75H8.75V12.25H9.25ZM9.25 17.75H8.75V18.25H9.25ZM15.25 5.75H14.75V6.25H15.25ZM15.25 11.75H14.75V12.25H15.25ZM15.25 17.75H14.75V18.25H15.25Z" />
+	</SVG>
+);
 
 const HANDLE_SELECTOR = '.cortext-board__card-handle';
 const GRAB_CONTROLS_SELECTOR = `.cortext-board__card-title, ${ HANDLE_SELECTOR }`;
@@ -146,7 +160,7 @@ const BoardCard = forwardRef( function Card(
 						) }
 						onKeyDown={ drag.listeners?.onKeyDown }
 					>
-						<Icon icon={ dragHandle } size={ 16 } />
+						{ cardHandleIcon }
 					</button>
 				) : null }
 			</div>
