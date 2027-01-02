@@ -4,10 +4,15 @@
 //
 // The server registers the same source in `includes/Editor/PropertyBindings.php`.
 import { store as blockEditorStore } from '@wordpress/block-editor';
-import { getBlockType, registerBlockBindingsSource } from '@wordpress/blocks';
+import {
+	getBlockType,
+	registerBlockBindingsSource,
+	unregisterBlockBindingsSource,
+} from '@wordpress/blocks';
 import { store as coreStore } from '@wordpress/core-data';
 import { useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
+import { useEffect } from '@wordpress/element';
 import { escapeHTML } from '@wordpress/escape-html';
 import { __, sprintf } from '@wordpress/i18n';
 
@@ -119,16 +124,36 @@ export const propertyBindingsSource = {
 
 registerBlockBindingsSource( propertyBindingsSource );
 
-// Loads the open row's properties as soon as the editor opens. Core caches
-// the bindings picker's field list without watching the stores it reads, so
-// a picker opened before the fields load would stay empty.
+// Loads the open document's properties as soon as the editor opens. Core
+// caches the bindings picker's field list per `getFieldsList` function without
+// watching the stores it reads, so a block selected before the properties load
+// would never offer them. Registering the source again with a new function
+// makes core read the list again. That renders every block again, so it only
+// happens when the names or keys of the properties change.
 export function PropertyBindingsFields() {
-	useSelect( ( select ) => {
+	const fieldsKey = useSelect( ( select ) => {
 		const { getCurrentPostId, getCurrentPostType } = select( editorStore );
 		const postId = getCurrentPostId();
-		return postId
+		const fields = postId
 			? selectRowPropertyFields( select, postId, getCurrentPostType() )
 			: null;
+		return fields
+			?.map(
+				( field ) =>
+					`${ propertyKey( field ) }:${ propertyFieldLabel( field ) }`
+			)
+			.join( '\n' );
 	}, [] );
+	useEffect( () => {
+		if ( ! fieldsKey ) {
+			return;
+		}
+		unregisterBlockBindingsSource( PROPERTY_BINDINGS_SOURCE );
+		registerBlockBindingsSource( {
+			...propertyBindingsSource,
+			getFieldsList: ( args ) =>
+				propertyBindingsSource.getFieldsList( args ),
+		} );
+	}, [ fieldsKey ] );
 	return null;
 }
