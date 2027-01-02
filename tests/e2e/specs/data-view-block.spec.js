@@ -3863,7 +3863,7 @@ test.describe( 'Collection view block', () => {
 		}
 	} );
 
-	test( 'shows row drag handles in the full-screen collection table', async ( {
+	test( 'shows a row drag handle on hover in the full-screen collection table', async ( {
 		admin,
 		page,
 		requestUtils,
@@ -3896,30 +3896,16 @@ test.describe( 'Collection view block', () => {
 			const dataViewBox = await canvas
 				.locator( '.cortext-data-view' )
 				.boundingBox();
-			const handleBox = await canvas
-				.getByRole( 'button', {
-					name: 'Reorder: Alpha Manual',
-				} )
-				.boundingBox();
+			const handle = canvas.getByRole( 'button', {
+				name: 'Reorder: Alpha Manual',
+			} );
+			const handleBox = await handle.boundingBox();
 			expect( dataViewBox ).toBeTruthy();
 			expect( handleBox ).toBeTruthy();
 			expect( handleBox.x ).toBeGreaterThanOrEqual( dataViewBox.x );
-			await expect
-				.poll( async () =>
-					Number(
-						await canvas
-							.getByRole( 'button', {
-								name: 'Reorder: Alpha Manual',
-							} )
-							.evaluate(
-								( node ) =>
-									node.ownerDocument.defaultView.getComputedStyle(
-										node
-									).opacity
-							)
-					)
-				)
-				.toBeGreaterThan( 0 );
+			await expect( handle ).toHaveCSS( 'opacity', '0' );
+			await canvas.getByText( 'Alpha Manual' ).hover();
+			await expect( handle ).not.toHaveCSS( 'opacity', '0' );
 		} finally {
 			if ( fixture.rows ) {
 				for ( const row of fixture.rows ) {

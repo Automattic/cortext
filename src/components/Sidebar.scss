@@ -63,7 +63,6 @@
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		gap: $grid-unit-05;
 		// A little room under the header, so a taller search doesn't touch it.
 		padding: $grid-unit-05 $grid-unit-20 $grid-unit-10;
 	}
@@ -72,18 +71,26 @@
 		width: 100%;
 		min-width: 0;
 		height: var(--cortext-row-height);
-		padding: 0 $grid-unit-10;
+		// Less the button's own border, so icons and names line up with the
+		// favorites'.
+		padding: 0 ($grid-unit-10 - 1px);
 		justify-content: flex-start;
 		gap: $grid-unit-05;
 		color: var(--cortext-text-muted);
 		font-weight: 400;
 		text-align: start;
+
+		> svg {
+			margin-inline-end: $grid-unit-15;
+		}
 	}
 
 	// The search is a field, so it takes the interface's control height,
 	// not its rows'.
 	&__quick-action--search.components-button {
 		height: var(--cortext-control-height, var(--cortext-row-height));
+		margin-block-end: $grid-unit-05;
+		padding-inline: calc(#{$grid-unit-10} - var(--cortext-shell-border-width));
 		border: var(--cortext-shell-border-width) solid var(--cortext-chrome-border);
 		background: var(--cortext-control-surface);
 		box-shadow: inset 0 1px 0 var(--cortext-control-highlight);
@@ -595,6 +602,7 @@
 		background: transparent;
 		color: var(--cortext-text-muted);
 		font: inherit;
+		font-size: $default-font-size;
 		text-align: start;
 		cursor: pointer;
 		overflow: hidden;
@@ -730,7 +738,7 @@
 		justify-content: center;
 		width: $grid-unit-30;
 		height: $grid-unit-30;
-		color: var(--cortext-text);
+		color: var(--cortext-text-muted);
 	}
 
 	&__icon.components-button {
@@ -977,6 +985,7 @@
 			flex-direction: column;
 			align-items: center;
 			width: 100%;
+			gap: $grid-unit-05;
 			padding: 0 0 $grid-unit-10;
 		}
 
@@ -1011,9 +1020,14 @@
 		.cortext-sidebar__quick-action.components-button {
 			width: $grid-unit-30 + $grid-unit-05;
 			min-width: $grid-unit-30 + $grid-unit-05;
+
+			> svg {
+				margin-inline-end: 0;
+			}
 		}
 
 		.cortext-sidebar__quick-action--search.components-button {
+			margin-block-end: 0;
 			border-color: transparent;
 			background: transparent;
 			box-shadow: none;

@@ -136,6 +136,18 @@ tr.cortext-row-reorder-target--active .cortext-row-drag-handle {
 	opacity: 1;
 }
 
+// In tables it shows with its row: under the pointer or with keyboard focus
+// in it, and always on touch screens, which have no pointer to hover with.
+@media (hover: hover) and (pointer: fine) {
+
+	.dataviews-view-table
+	tbody
+	tr:not(:hover, :has(:focus-visible))
+	.cortext-row-drag-handle:not([data-dragging="true"]) {
+		opacity: 0;
+	}
+}
+
 .cortext-row-drop-indicator {
 	pointer-events: none;
 	z-index: 100000;
