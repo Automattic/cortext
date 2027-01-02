@@ -1,0 +1,279 @@
+@use "@wordpress/base-styles/variables" as *;
+
+// While the choices are open, the app is a small copy of the whole window in
+// the room that's left. It keeps its full layout and only its drawing is
+// scaled, so growing back moves nothing inside it.
+.cortext-root[data-app-preview] {
+	--cortext-app-preview-width: 0px;
+	--cortext-app-preview-margin: 12px;
+	--cortext-app-preview-bar: 0px;
+	// Small enough for a document's text to show under its cover, over the panel.
+	--cortext-app-preview-scale: 0.6;
+	--cortext-app-preview-move: 360ms cubic-bezier(0.2, 0, 0, 1);
+
+	background: var(--cortext-backdrop-surface);
+
+	// The looks fit in one row here, so the panel is lower.
+	@media (min-width: 600px) {
+		--cortext-app-preview-scale: 0.7;
+	}
+
+	.cortext-shell {
+		overflow: clip;
+		border-radius: 16px;
+		box-shadow: 0 0 0 1px var(--cortext-backdrop-border), 0 12px 40px var(--cortext-shadow-color);
+		transform: translateY(calc(var(--cortext-app-preview-margin) + var(--cortext-app-preview-bar))) scale(var(--cortext-app-preview-scale));
+		transform-origin: center top;
+	}
+}
+
+.cortext-root[data-app-preview-bar] {
+	--cortext-app-preview-bar: 44px;
+}
+
+.cortext-root[data-app-preview="beside"] {
+	--cortext-app-preview-width: 440px;
+	--cortext-app-preview-margin: 24px;
+	// The share of the window that the room beside the choices takes, whichever
+	// of its sides is shorter.
+	--cortext-app-preview-scale: min(tan(atan2(calc(100vw - var(--cortext-app-preview-width) - 2 * var(--cortext-app-preview-margin)), 100vw)), tan(atan2(calc(100dvh - var(--cortext-app-preview-bar) - 2 * var(--cortext-app-preview-margin)), 100dvh)));
+	--cortext-app-preview-move: 420ms cubic-bezier(0.2, 0, 0, 1);
+
+	@media (max-width: 1199px) {
+		--cortext-app-preview-width: 380px;
+	}
+
+	@media (max-height: 480px) {
+		--cortext-app-preview-width: 50vw;
+		--cortext-app-preview-margin: 16px;
+	}
+
+	// The bar and the app sit in the middle as one.
+	.cortext-shell {
+		transform: translateX(-24px) translateY(calc(var(--cortext-app-preview-bar) / 2)) scale(var(--cortext-app-preview-scale));
+		transform-origin: right center;
+
+		@media (max-height: 480px) {
+			transform: translateX(-16px) translateY(calc(var(--cortext-app-preview-bar) / 2)) scale(var(--cortext-app-preview-scale));
+		}
+	}
+}
+
+// On the way out, the app grows to fill the window as the choices move aside.
+.cortext-root[data-app-preview][data-app-preview-leaving] .cortext-shell {
+	border-radius: 0;
+	box-shadow: 0 0 0 1px transparent, 0 12px 40px transparent;
+	transform: none;
+}
+
+// An empty site goes from the sample to its first choices.
+.cortext-root[data-app-preview-leaving] .cortext-canvas__empty {
+	animation: cortext-app-preview-fade 0.2s ease-out;
+}
+
+// Over the whole window, so a wheel or a finger on the app moves it and
+// nothing else. It paints nothing itself.
+.cortext-app-preview {
+	position: fixed;
+	inset: 0;
+	// Over everything in the app, under the menus the choices open.
+	z-index: 100000;
+	pointer-events: auto;
+	touch-action: none;
+	outline: none;
+	color: var(--cortext-text);
+	font-family: var(--cortext-shell-font-family);
+	font-size: 13px;
+	line-height: 1.5;
+	text-wrap: pretty;
+	-webkit-tap-highlight-color: transparent;
+
+	// Core controls take the shell's colors.
+	--wp-components-color-background: var(--cortext-shell-surface);
+	--wp-components-color-foreground: var(--cortext-text-strong);
+	--wp-components-color-gray-100: var(--cortext-state-selected);
+	--wp-components-color-gray-300: var(--cortext-chrome-border);
+	--wp-components-color-gray-400: var(--cortext-text-muted);
+	--wp-components-color-gray-700: var(--cortext-text-muted);
+
+	.cortext-root[data-app-preview-leaving] & {
+		pointer-events: none;
+	}
+}
+
+.cortext-app-preview__panel {
+	position: absolute;
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	background: var(--cortext-shell-surface);
+	border: 0 solid var(--cortext-chrome-border);
+	touch-action: pan-y;
+
+	.is-beside > & {
+		inset-block: 0;
+		inset-inline-start: 0;
+		width: var(--cortext-app-preview-width);
+		border-inline-end-width: 1px;
+	}
+
+	.is-below > & {
+		inset-inline: 0;
+		bottom: 0;
+		max-width: 640px;
+		max-height: 64dvh;
+		margin-inline: auto;
+		border-block-start-width: 1px;
+		border-radius: 16px 16px 0 0;
+		box-shadow: 0 -8px 32px var(--cortext-shadow-color);
+	}
+
+	button,
+	label {
+		touch-action: manipulation;
+		user-select: none;
+	}
+}
+
+.cortext-app-preview__scroll {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.cortext-app-preview__actions {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+// Right over the app, as wide as it is.
+.cortext-app-preview__bar {
+	position: absolute;
+	display: flex;
+	align-items: center;
+	box-sizing: border-box;
+	// Some interfaces leave their switches unfilled; over the gray they fill.
+	--cortext-group-surface: var(--cortext-backdrop-raised);
+
+	.is-beside > & {
+		top: calc((100dvh * (1 - var(--cortext-app-preview-scale)) - var(--cortext-app-preview-bar)) / 2);
+		inset-inline-start: calc(100% - var(--cortext-app-preview-margin) - 100vw * var(--cortext-app-preview-scale));
+		inset-inline-end: var(--cortext-app-preview-margin);
+		height: var(--cortext-app-preview-bar);
+		padding-bottom: 8px;
+	}
+
+	.is-below > & {
+		top: 0;
+		inset-inline: 0;
+		justify-content: center;
+		height: calc(var(--cortext-app-preview-bar) + var(--cortext-app-preview-margin));
+		padding-inline: 12px;
+	}
+
+	.components-toggle-group-control {
+		width: auto;
+	}
+
+	.components-toggle-group-control button {
+		white-space: nowrap;
+	}
+}
+
+// What the app shows in place of the open document and its details.
+.cortext-app-preview-stage {
+	position: absolute;
+	inset: 0;
+	// Over the workspace's panes and its progress bar.
+	z-index: 11;
+	overflow-y: auto;
+	background: var(--cortext-canvas-surface);
+}
+
+@keyframes cortext-app-preview-fade {
+
+	from {
+		opacity: 0;
+	}
+}
+
+@media not (prefers-reduced-motion) {
+
+	.cortext-root:is([data-app-preview-entering], [data-app-preview-leaving]) .cortext-shell {
+		transition:
+			transform var(--cortext-app-preview-move),
+			border-radius var(--cortext-app-preview-move),
+			box-shadow var(--cortext-app-preview-move);
+	}
+
+	.cortext-app-preview {
+
+		&.is-below > .cortext-app-preview__panel {
+			animation: cortext-app-preview-rise 260ms cubic-bezier(0.2, 0, 0, 1);
+		}
+
+		&__bar {
+			animation: cortext-app-preview-fade 0.2s ease-out;
+		}
+	}
+
+	.cortext-root[data-app-preview-entering] .cortext-app-preview.is-beside > .cortext-app-preview__panel {
+		animation: cortext-app-preview-slide var(--cortext-app-preview-move);
+	}
+
+	.cortext-root[data-app-preview-leaving] .cortext-app-preview {
+
+		> .cortext-app-preview__panel {
+			transition: transform var(--cortext-app-preview-move);
+		}
+
+		&.is-beside > .cortext-app-preview__panel {
+			transform: translateX(-100%);
+		}
+
+		// Its shadow would show over the edge it leaves by.
+		&.is-below > .cortext-app-preview__panel {
+			transform: translateY(calc(100% + 40px));
+		}
+
+		> .cortext-app-preview__bar {
+			opacity: 0;
+			transition: opacity 120ms ease-out;
+		}
+	}
+}
+
+@keyframes cortext-app-preview-slide {
+
+	from {
+		transform: translateX(-100%);
+	}
+}
+
+@keyframes cortext-app-preview-rise {
+
+	from {
+		transform: translateY(100%);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+	// The app shows in its place at once, as the choices fade.
+	.cortext-root:is([data-app-preview-entering], [data-app-preview-leaving]) .cortext-shell {
+		animation: cortext-app-preview-fade 120ms linear;
+	}
+
+	.cortext-app-preview {
+		animation: cortext-app-preview-fade 120ms linear;
+	}
+
+	.cortext-root[data-app-preview-leaving] .cortext-app-preview {
+		opacity: 0;
+		transition: opacity 120ms linear;
+	}
+}

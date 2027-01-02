@@ -1,11 +1,9 @@
 import { Button } from '@wordpress/components';
-import {
-	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
-	__experimentalUseDialog as useDialog,
-} from '@wordpress/compose';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 
+import AppPreview, { useIsBeside } from '../components/app-preview/AppPreview';
+import PreviewSwitch from '../components/app-preview/PreviewSwitch';
 import BrandMark from '../components/BrandMark';
 import UsageStatsToggle, {
 	useSaveUsageStats,
@@ -15,12 +13,11 @@ import {
 	getUsageStats,
 	hasSampleContent,
 } from '../settings';
+import { useAppearanceState } from '../theming/appearanceStore';
 import TourSettings from './TourSettings';
 import WelcomeCharacter from './WelcomeCharacter';
 
 const TITLE_ID = 'cortext-onboarding-title';
-
-const keepOpen = () => {};
 
 // The pages for this person. Usage statistics are one choice for the whole
 // site, so only someone who can make it sees that page, and only while nobody
@@ -60,27 +57,31 @@ function onboardingPages() {
 	return pages;
 }
 
-// The first visit's setup, a page at a time over the whole window. Finishing
-// it or leaving it for later lets the app and its tips through.
+// The first visit's setup, a page at a time, with the app in sight so each
+// pick shows on it. Finishing it or leaving it for later lets the app and its
+// tips through.
 export default function Onboarding( { onFinish } ) {
 	const [ pages ] = useState( onboardingPages );
 	const [ index, setIndex ] = useState( 0 );
-	const [ ref, dialogProps ] = useDialog( {
-		focusOnMount: true,
-		onClose: onFinish,
-		__unstableOnClose: keepOpen,
-	} );
+	const [ isLeaving, setIsLeaving ] = useState( false );
+	const isBeside = useIsBeside();
 	const { id, title, body, Content, note } = pages[ index ];
 	const saveUsageStats = useSaveUsageStats();
+	const { hasNothingToPreview } = useAppearanceState();
+
+	const leave = () => setIsLeaving( true );
 
 	// Getting started from the statistics step keeps what the box shows, so the
 	// site counts as decided even when nobody touched it. Leaving the setup for
 	// later saves nothing.
 	const getStarted = () => {
+		if ( isLeaving ) {
+			return;
+		}
 		if ( id === 'stats' ) {
 			saveUsageStats( getUsageStats().enabled );
 		}
-		onFinish();
+		leave();
 	};
 
 	// Each step redraws the page, buttons included, so the keyboard goes to
@@ -95,93 +96,89 @@ export default function Onboarding( { onFinish } ) {
 		titleRef.current?.focus();
 	}, [ index ] );
 
-	// The app waits behind the setup: nothing there takes the keyboard, even
-	// when the editor loads after it opens.
-	useEffect( () => {
-		const shell = document.querySelector( '.cortext-shell' );
-		if ( ! shell ) {
-			return undefined;
-		}
-		shell.inert = true;
-		return () => {
-			shell.inert = false;
-		};
-	}, [] );
 	const isLast = index === pages.length - 1;
 
-	return (
-		<div
-			ref={ ref }
-			className="cortext-onboarding"
-			role="dialog"
-			aria-modal="true"
-			aria-labelledby={ TITLE_ID }
-			tabIndex={ -1 }
-			{ ...dialogProps }
-		>
-			<div className="cortext-onboarding__page" key={ id }>
-				{ id === 'look' ? (
+	const page = (
+		<div className="cortext-onboarding__page" key={ id }>
+			{ isBeside &&
+				( id === 'look' ? (
 					<div className="cortext-onboarding__mark">
 						<WelcomeCharacter />
 					</div>
 				) : (
 					<BrandMark className="cortext-onboarding__mark" />
-				) }
-				{ pages.length > 1 && (
-					<p className="cortext-onboarding__progress">
-						{ sprintf(
-							/* translators: 1: current step, 2: number of steps. */
-							__( 'Step %1$d of %2$d', 'cortext' ),
-							index + 1,
-							pages.length
-						) }
-					</p>
-				) }
-				<h1
-					ref={ titleRef }
-					id={ TITLE_ID }
-					className="cortext-onboarding__title"
-					tabIndex={ -1 }
-				>
-					{ title }
-				</h1>
-				<p className="cortext-onboarding__body">{ body }</p>
-				<div className="cortext-onboarding__content">
-					<Content />
-				</div>
-				{ note && <p className="cortext-onboarding__note">{ note }</p> }
-				<div className="cortext-onboarding__actions">
-					<Button
-						className="cortext-onboarding__later"
-						variant="link"
-						onClick={ onFinish }
-					>
-						{ __( 'Set up later', 'cortext' ) }
-					</Button>
-					<div className="cortext-onboarding__nav">
-						{ index > 0 && (
-							<Button
-								variant="tertiary"
-								onClick={ () => setIndex( index - 1 ) }
-							>
-								{ __( 'Back', 'cortext' ) }
-							</Button>
-						) }
-						<Button
-							variant="primary"
-							onClick={
-								isLast
-									? getStarted
-									: () => setIndex( index + 1 )
-							}
-						>
-							{ isLast
-								? __( 'Get started', 'cortext' )
-								: __( 'Continue', 'cortext' ) }
-						</Button>
-					</div>
-				</div>
+				) ) }
+			{ pages.length > 1 && (
+				<p className="cortext-onboarding__progress">
+					{ sprintf(
+						/* translators: 1: current step, 2: number of steps. */
+						__( 'Step %1$d of %2$d', 'cortext' ),
+						index + 1,
+						pages.length
+					) }
+				</p>
+			) }
+			<h1
+				ref={ titleRef }
+				id={ TITLE_ID }
+				className="cortext-onboarding__title"
+				tabIndex={ -1 }
+			>
+				{ title }
+			</h1>
+			<p className="cortext-onboarding__body">{ body }</p>
+			<div className="cortext-onboarding__content">
+				<Content />
 			</div>
+			{ isBeside && note && (
+				<p className="cortext-onboarding__note">{ note }</p>
+			) }
 		</div>
+	);
+
+	const actions = (
+		<>
+			<Button
+				className="cortext-onboarding__later"
+				variant="link"
+				onClick={ leave }
+			>
+				{ __( 'Set up later', 'cortext' ) }
+			</Button>
+			<div className="cortext-onboarding__nav">
+				{ index > 0 && (
+					<Button
+						variant="tertiary"
+						onClick={ () => setIndex( index - 1 ) }
+					>
+						{ __( 'Back', 'cortext' ) }
+					</Button>
+				) }
+				<Button
+					variant="primary"
+					onClick={
+						isLast ? getStarted : () => setIndex( index + 1 )
+					}
+				>
+					{ isLast
+						? __( 'Get started', 'cortext' )
+						: __( 'Continue', 'cortext' ) }
+				</Button>
+			</div>
+		</>
+	);
+
+	return (
+		<AppPreview
+			name="welcome"
+			labelledBy={ TITLE_ID }
+			bar={ hasNothingToPreview ? null : <PreviewSwitch /> }
+			actions={ actions }
+			isLeaving={ isLeaving }
+			onClose={ leave }
+			onLeft={ onFinish }
+		>
+			{ page }
+		</AppPreview>
 	);
 }

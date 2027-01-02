@@ -48,46 +48,35 @@
 	animation: cortext-tour-fade 0.2s ease-out;
 }
 
-.cortext-onboarding {
+// The first visit's setup, in the panel of the app's preview.
+.cortext-app-preview.is-for-welcome {
 	--cortext-brand-mark-surface: var(--cortext-shell-surface);
 
-	position: fixed;
-	inset: 0;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	overflow-y: auto;
-	padding: 48px 24px;
-	pointer-events: auto;
-	background: var(--cortext-shell-surface);
-	color: var(--cortext-text);
-	outline: none;
-	animation: cortext-tour-fade 0.2s ease-out;
+	&.is-beside {
 
-	// Core controls take the shell's colors, as they do in the tour's cards.
-	--wp-components-color-background: var(--cortext-shell-surface);
-	--wp-components-color-foreground: var(--cortext-text-strong);
-	--wp-components-color-gray-100: var(--cortext-state-selected);
-	--wp-components-color-gray-300: var(--cortext-chrome-border);
-	--wp-components-color-gray-400: var(--cortext-text-muted);
-	--wp-components-color-gray-700: var(--cortext-text-muted);
+		.cortext-app-preview__scroll {
+			padding: 32px 32px 24px;
+		}
+
+		.cortext-app-preview__actions {
+			padding: 16px 32px 32px;
+		}
+	}
 }
 
-// Centered while it fits, scrolling from the top once it doesn't.
 .cortext-onboarding__page {
-	width: min(560px, 100%);
-	margin: auto 0;
-	font-size: 13px;
-	line-height: 1.5;
-	text-align: center;
-	text-wrap: pretty;
 	animation: cortext-tour-fade 0.2s ease-out;
 }
 
 .cortext-onboarding__mark {
-	width: 80px;
-	height: 80px;
-	margin: 0 auto 24px;
+	width: 72px;
+	height: 72px;
+	margin: 0 0 24px;
+
+	// Its drawing starts inside its box; this lines it up with the text.
+	&.cortext-brand-mark {
+		margin-inline-start: -8px;
+	}
 }
 
 .cortext-onboarding__progress {
@@ -111,12 +100,10 @@
 	margin: 8px 0 0;
 	color: var(--cortext-text-muted);
 	font-size: 15px;
-	text-wrap: balance;
 }
 
 .cortext-onboarding__content {
 	margin-top: 32px;
-	text-align: left;
 }
 
 .cortext-onboarding__note {
@@ -124,26 +111,96 @@
 	color: var(--cortext-text-muted);
 }
 
-.cortext-onboarding__actions {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 12px;
-	margin-top: 32px;
-}
-
 .cortext-onboarding__nav {
 	display: flex;
 	gap: 8px;
 }
 
-.cortext-onboarding .cortext-onboarding__later.components-button {
+.cortext-app-preview .cortext-onboarding__later.components-button {
 	color: var(--cortext-text-muted);
 	text-decoration: none;
 
 	&:hover {
 		color: var(--cortext-text);
 		text-decoration: underline;
+	}
+}
+
+// A phone on its side: the same short version as the panel, in the column.
+@media (max-height: 480px) {
+
+	.cortext-app-preview.is-for-welcome.is-beside {
+
+		.cortext-app-preview__scroll {
+			padding: 16px 16px 16px max(16px, env(safe-area-inset-left));
+		}
+
+		.cortext-onboarding__mark,
+		.cortext-onboarding__note {
+			display: none;
+		}
+
+		.cortext-onboarding__title {
+			font-size: 22px;
+		}
+
+		.cortext-onboarding__content {
+			margin-top: 16px;
+		}
+
+		.cortext-app-preview__actions {
+			padding: 8px 16px max(8px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+		}
+
+		.cortext-app-preview__actions .components-button {
+			min-height: 44px;
+		}
+	}
+}
+
+// Under the app there is less room.
+.cortext-app-preview.is-for-welcome.is-below {
+
+	.cortext-app-preview__scroll {
+		padding: 16px max(16px, env(safe-area-inset-right)) 16px max(16px, env(safe-area-inset-left));
+	}
+
+	.cortext-onboarding__progress {
+		margin-bottom: 4px;
+	}
+
+	.cortext-onboarding__title {
+		font-size: 22px;
+	}
+
+	.cortext-onboarding__body {
+		margin-top: 4px;
+		font-size: 14px;
+	}
+
+	.cortext-onboarding__content {
+		margin-top: 12px;
+	}
+
+	.cortext-tour__settings {
+		gap: 12px;
+	}
+
+	.cortext-app-preview__actions {
+		padding: 8px max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+	}
+
+	// Room for fingers.
+	.cortext-app-preview__actions .components-button {
+		min-height: 44px;
+	}
+
+	// One row of looks where they fit, so less of the app is covered.
+	@media (min-width: 600px) {
+
+		.cortext-appearance__tiles {
+			grid-template-columns: repeat(6, minmax(0, 1fr));
+		}
 	}
 }
 
@@ -302,7 +359,6 @@
 	}
 
 	.cortext-tour__centered,
-	.cortext-onboarding,
 	.cortext-onboarding__page {
 		animation: none;
 	}

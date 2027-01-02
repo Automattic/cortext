@@ -39,6 +39,14 @@
 	--cortext-focus-width: 2px;
 	--cortext-focus-ring: var(--cortext-focus-width) solid var(--cortext-accent);
 
+	// What's around the app while it shows smaller beside choices: gray in
+	// every look, so only the app changes color, and apart from all of them.
+	--cortext-backdrop-surface: #d4d4d4;
+	--cortext-backdrop-raised: #fff;
+	--cortext-backdrop-border: rgba(0, 0, 0, 0.18);
+	--cortext-backdrop-text: #1e1e1e;
+	--cortext-backdrop-text-muted: #595959;
+
 	// How long a hover, a highlight or a reveal takes to settle.
 	--cortext-transition-fast: 120ms;
 
@@ -49,6 +57,14 @@
 	// Cards in a collection's grid and board, and a board's columns, round
 	// their corners as the document style rounds its images.
 	--cortext-card-radius: var(--cortext-image-radius, 6px);
+}
+
+:root[data-cortext-scheme="dark"] {
+	--cortext-backdrop-surface: #444;
+	--cortext-backdrop-raised: #1e1e1e;
+	--cortext-backdrop-border: rgba(255, 255, 255, 0.2);
+	--cortext-backdrop-text: #f0f0f0;
+	--cortext-backdrop-text-muted: #bdbdbd;
 }
 
 .cortext-root {
