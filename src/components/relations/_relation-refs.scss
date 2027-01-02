@@ -112,9 +112,10 @@ a.cortext-relation-ref {
 	color: var(--cortext-gray-700);
 }
 
-// A view on a page, in the editor as published, keeps a relation's chips on
-// one line: the first two, then how many more there are. Chips that wrap in
-// a column off screen would make the whole row taller for no visible reason.
+// A view on a page, in the editor, keeps a relation's chips on one line: the
+// first two, then how many more there are. Chips that wrap in a column off
+// screen would make the whole row taller for no visible reason. Published
+// tables wrap them, see frontend.scss.
 .wp-block-cortext-data-view {
 
 	.cortext-relation-refs,
@@ -130,7 +131,7 @@ a.cortext-relation-ref {
 		min-width: 3em;
 	}
 
-	.cortext-relation-ref:nth-of-type(n + 3) {
+	.cortext-relation-ref:nth-child(n + 3) {
 		display: none;
 	}
 

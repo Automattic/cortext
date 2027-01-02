@@ -435,22 +435,36 @@
 }
 
 // DataView block layout on the public side.
+.cortext-public-data-view {
+	container: cortext-public-view / inline-size;
+}
+
 .wp-block-cortext-data-view {
-	overflow-x: auto;
+
+	// The table scrolls inside DataViews' own container. It takes focus when
+	// there is something to scroll, see useScrollableTable().
+	.dataviews-layout__container:focus-visible {
+		outline: 2px solid currentcolor;
+		outline-offset: -2px;
+	}
 
 	.dataviews-view-table {
-		// Size columns to their content and scroll horizontally (the parent's
-		// overflow-x provides the scrollbar) instead of cramming every column
-		// into the content width. Per-cell min/max stops a shrinkable text
-		// column (e.g. a relation list) from collapsing to a few pixels and
-		// wrapping a word per line, or one column from eating the whole table.
+		// Columns are as wide as their content, up to a cap that leaves room
+		// next to the first column on a phone, and give way down to the
+		// width withTextColumnStyles() asks for. Past that, the table scrolls.
 		table-layout: auto;
 		min-width: 100%;
 
 		th,
 		td {
 			min-width: 7rem;
-			max-width: 24rem;
+			max-width: clamp(11rem, 62cqi, 24rem);
+		}
+
+		// DataViews gives the first column all the spare room, which leaves
+		// text next to it wrapping for no reason.
+		col[class*="dataviews-view-table__col-"]:not(.dataviews-view-table__col-scroll-fade) {
+			width: auto;
 		}
 
 		/* stylelint-disable-next-line no-descending-specificity */
@@ -459,19 +473,132 @@
 			width: 100%;
 			min-width: 0;
 			max-width: 100%;
-			// Cap row height: a relation or multi-value cell would otherwise
-			// wrap into a very tall row. Keep a few lines and clip the rest;
-			// the full value lives on the row's own page. Top-align so the clip
-			// keeps the start of the value (DataViews centers the cell, which
-			// would otherwise show a meaningless middle slice).
+			// The first line of every cell lines up when others have more.
 			align-items: flex-start;
-			max-height: 4.5em;
-			overflow: hidden;
+			white-space: normal;
+			overflow-wrap: break-word;
 
-			// Chips are taller than a line of text, so a cell of them is cut
-			// after two whole rows instead of through the third.
+			> * {
+				min-width: 0;
+			}
+		}
+
+		// The first column stays while the others scroll under it.
+		tr > :is(th, td):first-child:not(.dataviews-view-table__group-header-cell) {
+			position: sticky;
+			inset-inline-start: var(--wpds-dimension-padding-2xl);
+			z-index: 1;
+			min-width: clamp(7rem, 30cqi, 14rem);
+			max-width: clamp(7rem, 40cqi, 24rem);
+			background-color: var(--dataviews-view-table-row-background);
+			overflow-wrap: anywhere;
+		}
+
+		// DataViews fades the columns out at the start of the row. Here that
+		// is past the first column, so the start only covers them.
+		&.has-columns-before {
+
+			tr::before {
+				background: linear-gradient(var(--dataviews-view-table-row-stroke, transparent), var(--dataviews-view-table-row-stroke, transparent)) 0 0 / 100% var(--wpds-border-width-xs) no-repeat var(--dataviews-view-table-row-background);
+				transform: none;
+			}
+
+			thead tr::before {
+				background-image: none;
+			}
+
+			tr > :is(th, td):first-child:not(.dataviews-view-table__group-header-cell)::after {
+				content: "";
+				position: absolute;
+				// Below the row's line, which runs on under the fade.
+				inset-block: var(--wpds-border-width-xs) 0;
+				inset-inline-start: 100%;
+				width: $grid-unit-20;
+				background-image: linear-gradient(to var(--dataviews-view-table-fade-to-end), var(--dataviews-view-table-row-background), transparent);
+				pointer-events: none;
+			}
+		}
+
+		.cortext-cell-link,
+		.cortext-cell-link .cortext-url-link__text {
+			overflow: visible;
+			overflow-wrap: anywhere;
+			white-space: normal;
+		}
+
+		.cortext-url-link {
+			align-items: flex-start;
+		}
+
+		.cortext-url-link__icon {
+			margin-block-start: calc((1lh - 16px) / 2);
+		}
+
+		// Chips grow with their label instead of cutting it.
+		.cortext-chip,
+		.cortext-relation-ref {
+			height: auto;
+			min-height: max(#{$grid-unit-30}, 1.75em);
+			padding-block: 2px;
+			line-height: 1.3;
+			white-space: normal;
+			overflow-wrap: anywhere;
+		}
+
+		.cortext-chip__label,
+		.cortext-relation-ref__title {
+			white-space: normal;
+		}
+
+		.cortext-relation-refs {
+			flex-wrap: wrap;
+		}
+
+		// A row readers can't open has nowhere else to show its values, so
+		// its relations are all here and need no count.
+		tbody tr:not(:has(.cortext-public-row-link)) .cortext-relation-refs {
+
+			> .cortext-relation-ref {
+				display: inline-flex;
+			}
+
+			> .components-dropdown {
+				display: none;
+			}
+		}
+
+		// A row readers can open has its values on its own page too, so its
+		// cells stop after four lines, or three rows of chips, and an
+		// ellipsis says there is more. Its title always shows whole.
+		tbody tr:has(.cortext-public-row-link) > td:not(:first-child) .dataviews-view-table__cell-content-wrapper {
+
+			&:not(:has(.cortext-relation-refs, button)) {
+				display: -webkit-box;
+				-webkit-box-orient: vertical;
+				-webkit-line-clamp: 4;
+				line-clamp: 4;
+				overflow: hidden;
+			}
+
+			&.dataviews-view-table__cell-align-end {
+				text-align: end;
+			}
+
+			// Chips flow like text, so that the ellipsis shows after them too.
 			&:has(> .cortext-chips) {
-				max-height: calc(2 * max(#{$grid-unit-30}, 1.75em) + #{$grid-unit-05});
+				-webkit-line-clamp: 3;
+				line-clamp: 3;
+			}
+
+			> .cortext-chips {
+				display: block;
+				overflow: visible;
+			}
+
+			> .cortext-chips > * {
+				margin-block-end: $grid-unit-05;
+				margin-inline-end: $grid-unit-05;
+				vertical-align: top;
 			}
 		}
 	}

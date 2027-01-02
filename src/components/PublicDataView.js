@@ -10,6 +10,7 @@ import { __ } from '@wordpress/i18n';
 
 import usePublicRows, { isPublicSortSupported } from '../hooks/usePublicRows';
 import usePublicSubItems from '../hooks/usePublicSubItems';
+import useScrollableTable from '../hooks/useScrollableTable';
 import { buildPublicFields } from '../hooks/publicFieldMapping';
 import { normalizeView } from './dataViewColumns';
 import {
@@ -33,6 +34,7 @@ import { resolveCalendarDateField } from './calendar/calendarGrid';
 import PublicViewTabs from './PublicViewTabs';
 import { resolveBoardGroupField } from './board/boardColumns';
 import { filterSortAndPaginateWithGroups } from './groupedFilters';
+import { withTextColumnStyles } from './publicTableColumns';
 import { withGroupBucketField } from '../utils/groupBuckets';
 
 const DEFAULT_PUBLIC_VIEW = {
@@ -239,6 +241,7 @@ export function PublicDataViews( { init } ) {
 				key={ active.slug }
 				rows={ active.rows }
 				view={ active.view }
+				collectionTitle={ init?.title }
 			/>
 		);
 
@@ -259,6 +262,7 @@ export function PublicDataViews( { init } ) {
 export default function PublicDataView( {
 	rows: rowsInit,
 	view: initialView,
+	collectionTitle = '',
 } ) {
 	const [ view, setView ] = useState( () =>
 		normalizePublicView( initialView )
@@ -275,6 +279,7 @@ export default function PublicDataView( {
 	} = usePublicRows( rowsInit, safeView.page );
 	const { rows, subItems } = usePublicSubItems( rowsInit, data );
 	const viewRef = useRef();
+	useScrollableTable( viewRef, collectionTitle, [ rows, safeView ] );
 
 	const onChangeView = useCallback( ( next ) => {
 		setView( ( current ) =>
@@ -390,10 +395,14 @@ export function ReadOnlyDataView( {
 
 	const dataViewsView = useMemo(
 		() =>
-			adaptViewForDataViews( reconciledView, {
-				applyDefaultTableTitleWidth: false,
-			} ),
-		[ reconciledView ]
+			withTextColumnStyles(
+				adaptViewForDataViews( reconciledView, {
+					applyDefaultTableTitleWidth: false,
+				} ),
+				fields,
+				data
+			),
+		[ reconciledView, fields, data ]
 	);
 	// A view grouped by buckets, like dates by month, groups by a field of
 	// its own.

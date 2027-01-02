@@ -177,7 +177,10 @@ final class DataView {
 		// Escape <, >, and & so a saved view or a row containing
 		// `</script>` can't break out of the inline JSON island below.
 		$init_data = wp_json_encode(
-			array( 'views' => $views ),
+			array(
+				'title' => wp_strip_all_tags( $collection->post_title ),
+				'views' => $views,
+			),
 			JSON_HEX_TAG | JSON_HEX_AMP
 		);
 
