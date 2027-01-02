@@ -79,7 +79,7 @@ import VersionBar from './VersionBar';
 import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import useTemplateEditing from '../templates/useTemplateEditing';
 import { TEMPLATE_REFERENCES_CSS } from '../templates/editorStyles';
-import DocumentPublishToggle from './DocumentPublishToggle';
+import ShareButton from './ShareButton';
 import EditorBody from './EditorBody';
 import OutlineRail from './OutlineRail';
 import {
@@ -292,11 +292,10 @@ function DocumentActions( {
 	return (
 		<TopBarActionsFill>
 			<div className="cortext-document-actions">
-				{ /* Adding blocks, publishing, and the properties layout don't
-				apply to a trashed or archived document, so only History, the
-				overview and the details button stay. A locked document keeps
-				Publish to show whether it's public, but can't take new blocks or
-				a new properties layout. */ }
+				{ /* Adding blocks and the properties layout don't apply to a
+				trashed or archived document, so only its status, History, the
+				overview and the details button stay. A locked document can't
+				take new blocks or a new properties layout either. */ }
 				{ canInsertBlocks && ! isReadOnlyDocument ? (
 					<InserterToggle
 						disabled={ disabled }
@@ -307,8 +306,8 @@ function DocumentActions( {
 					<ListViewToggle unavailable={ unavailable } />
 				) : null }
 				{ ! isRetired && topBarActions }
-				{ ! isRetired && ! isTemplate && (
-					<DocumentPublishToggle
+				{ ! isTemplate && (
+					<ShareButton
 						postId={ postId }
 						disabled={ disabled }
 						unavailable={ unavailable }

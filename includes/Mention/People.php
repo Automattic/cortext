@@ -40,6 +40,25 @@ final class People {
 	 * @return array<int,array{id:int,name:string,avatar:string}>
 	 */
 	public function search( string $search, int $document_id, int $limit ): array {
+		return array_map(
+			array( self::class, 'format' ),
+			$this->page( $search, $document_id, $limit )['users']
+		);
+	}
+
+	/**
+	 * One page of the members whose name matches `$search` and who have
+	 * `$capability` on `$document_id`. The page can come short, or empty,
+	 * with more people after it: `next` says where to go on.
+	 *
+	 * @param string $search      Name fragment; empty lists everyone.
+	 * @param int    $document_id Document.
+	 * @param int    $limit       Most people to return.
+	 * @param int    $offset      `next` of the previous page.
+	 * @param string $capability  What they can do with the document.
+	 * @return array{users:WP_User[],next:?int}
+	 */
+	public function page( string $search, int $document_id, int $limit, int $offset = 0, string $capability = 'read_post' ): array {
 		$args = array(
 			'capability'  => self::MEMBER_CAPABILITY,
 			'number'      => $limit * self::CANDIDATE_FACTOR,
@@ -57,25 +76,37 @@ final class People {
 			$args['search_columns'] = array( 'display_name' );
 		}
 
-		$people = array();
+		$users = array();
 		for ( $page = 1; $page <= self::MAX_CANDIDATE_PAGES; $page++ ) {
-			$args['paged'] = $page;
-			$candidates    = ( new WP_User_Query( $args ) )->get_results();
+			$args['offset'] = $offset;
+			$candidates     = ( new WP_User_Query( $args ) )->get_results();
+			$is_last        = count( $candidates ) < $args['number'];
+			$end            = $offset + count( $candidates );
 			foreach ( $candidates as $user ) {
-				if ( ! $user instanceof WP_User || ! user_can( $user, 'read_post', $document_id ) ) {
+				++$offset;
+				if ( ! $user instanceof WP_User || ! user_can( $user, $capability, $document_id ) ) {
 					continue;
 				}
-				$people[] = self::format( $user );
-				if ( count( $people ) >= $limit ) {
-					return $people;
+				$users[] = $user;
+				if ( count( $users ) >= $limit ) {
+					return array(
+						'users' => $users,
+						'next'  => $is_last && $offset === $end ? null : $offset,
+					);
 				}
 			}
-			if ( count( $candidates ) < $args['number'] ) {
-				break;
+			if ( $is_last ) {
+				return array(
+					'users' => $users,
+					'next'  => null,
+				);
 			}
 		}
 
-		return $people;
+		return array(
+			'users' => $users,
+			'next'  => $offset,
+		);
 	}
 
 	/**

@@ -1,3 +1,4 @@
+@use "@wordpress/base-styles/breakpoints" as *;
 @use "@wordpress/base-styles/variables" as *;
 
 .cortext-breadcrumbs {
@@ -111,6 +112,18 @@
 		&[aria-expanded="true"] {
 			color: var(--cortext-text-strong);
 			background: var(--cortext-button-hover-surface);
+		}
+	}
+
+	// Phones have no room for it beside the title and the Share button.
+	@media (max-width: #{$break-mobile - 1px}) {
+
+		&__locations > span {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
 		}
 	}
 }

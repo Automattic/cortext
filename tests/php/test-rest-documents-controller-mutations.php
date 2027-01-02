@@ -1454,6 +1454,38 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 		$this->assertSame( 403, $this->empty_trash()->get_status() );
 	}
 
+	public function test_publish_makes_a_document_without_a_title_public(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$draft_id = (int) wp_insert_post(
+			array(
+				'post_type'    => 'crtxt_document',
+				'post_status'  => 'draft',
+				'post_title'   => '',
+				'post_content' => 'Text',
+			)
+		);
+
+		$response = $this->publish( $draft_id );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'publish', $response->get_data()['status'] );
+		$this->assertSame( 'publish', get_post_status( $draft_id ) );
+	}
+
+	public function test_publish_requires_permission_and_the_public_web_features(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$post_id = $this->create_page( array( 'post_status' => 'private' ) );
+
+		add_filter( 'cortext_public_web_affordances_enabled', '__return_false' );
+		$off = $this->publish( $post_id );
+		remove_filter( 'cortext_public_web_affordances_enabled', '__return_false' );
+		$this->assertSame( 403, $off->get_status() );
+
+		wp_set_current_user( $this->create_user( 'subscriber' ) );
+		$this->assertSame( 403, $this->publish( $post_id )->get_status() );
+		$this->assertSame( 'private', get_post_status( $post_id ) );
+	}
+
 	public function test_freeze_records_who_froze_the_document_and_unfreeze_clears_it(): void {
 		$user_id = $this->create_user( 'editor' );
 		wp_set_current_user( $user_id );
@@ -1661,6 +1693,10 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 		}
 		$response = rest_do_request( new WP_REST_Request( 'POST', '/cortext/v1/documents/' . $own_page . '/duplicate' ) );
 		$this->assertSame( 201, $response->get_status() );
+	}
+
+	private function publish( int $id ) {
+		return rest_do_request( new WP_REST_Request( 'POST', '/cortext/v1/documents/' . $id . '/publish' ) );
 	}
 
 	private function freeze( int $id ) {

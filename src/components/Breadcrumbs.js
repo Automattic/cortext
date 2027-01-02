@@ -214,16 +214,18 @@ export default function Breadcrumbs( {
 							aria-expanded={ isOpen }
 						>
 							<Icon icon={ collectionIcon } size={ 16 } />
-							{ sprintf(
-								/* translators: %d: number of collections. */
-								_n(
-									'In %d collection',
-									'In %d collections',
-									collections.length,
-									'cortext'
-								),
-								collections.length
-							) }
+							<span>
+								{ sprintf(
+									/* translators: %d: number of collections. */
+									_n(
+										'In %d collection',
+										'In %d collections',
+										collections.length,
+										'cortext'
+									),
+									collections.length
+								) }
+							</span>
 							<Icon icon={ chevronDown } size={ 16 } />
 						</button>
 					) }

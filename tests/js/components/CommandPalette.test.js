@@ -71,7 +71,7 @@ jest.mock( '../../../src/components/DocumentPaletteCommands', () => {
 				[ 'new-document', 'New document…', 'action' ],
 				[ 'new-collection', 'New collection…', 'action' ],
 				[ 'new-row', 'New Album…', 'action' ],
-				[ 'visibility', 'Who can see this document?', 'edit' ],
+				[ 'share', 'Share', 'edit' ],
 				[ 'show-in-graph', 'Show in the graph', 'edit' ],
 				[ 'rename', 'Rename…', 'edit' ],
 			].map( ( [ name, label, category ] ) => (
@@ -214,7 +214,7 @@ describe( 'CommandPalette opening list', () => {
 			'NotesTeam',
 			'AdaPeople',
 			'New Album…',
-			'Who can see this document?Private',
+			'SharePrivate',
 			'Show in the graph',
 		] );
 		expect( mockUseDocuments ).not.toHaveBeenCalled();

@@ -37,6 +37,36 @@ describe( 'Title cell lock icon', () => {
 	} );
 } );
 
+describe( 'Title cell visibility mark', () => {
+	const row = {
+		id: 1,
+		status: 'private',
+		title: { raw: 'Moka pot' },
+		cortext_public_places: {
+			in: [
+				{ id: 5, title: 'Gifts', public: true },
+				{ id: 6, title: 'Kitchen', public: false },
+			],
+		},
+	};
+	const renderIn = ( collectionId ) =>
+		render(
+			<OpenRowActionContext.Provider value={ { collectionId } }>
+				{ TITLE_FIELD.render( { item: row } ) }
+			</OpenRowActionContext.Provider>
+		);
+
+	it( 'marks a row only where it differs from its collection', () => {
+		renderIn( 6 );
+		expect( screen.getByText( 'Public through Gifts' ) ).toBeVisible();
+	} );
+
+	it( 'leaves a row like its collection unmarked', () => {
+		renderIn( 5 );
+		expect( screen.queryByText( 'Public through Gifts' ) ).toBeNull();
+	} );
+} );
+
 describe( 'Title cell sub-items', () => {
 	function renderNested( item, subItems ) {
 		return render(

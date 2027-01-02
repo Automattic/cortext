@@ -149,7 +149,7 @@ jest.mock( '../../../src/router/EmptyState', () => ( props ) => {
 	mockEmptyStateProps( props );
 	return null;
 } );
-jest.mock( '../../../src/components/DocumentVisibilityHost', () => () => null );
+jest.mock( '../../../src/components/ShareHost', () => () => null );
 
 const resolved = ( id ) => ( {
 	entity: { id },

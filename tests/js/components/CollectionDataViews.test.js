@@ -1426,7 +1426,7 @@ describe( 'CollectionDataViews archive actions', () => {
 			'lock-row',
 			'unlock-row',
 			'duplicate-row',
-			'row-visibility',
+			'share-row',
 			'archive-row',
 			'delete-row',
 		] );
@@ -1468,7 +1468,7 @@ describe( 'CollectionDataViews archive actions', () => {
 			id: 1,
 		} );
 		const restored = latestNotice( 'cortext-document-restore-success' );
-		expect( restored.content ).toBe( 'Document restored as private.' );
+		expect( restored.content ).toBe( 'Document restored.' );
 		expect( restored.actions.map( ( { label } ) => label ) ).toEqual( [
 			'Undo',
 		] );

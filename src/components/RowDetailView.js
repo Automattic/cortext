@@ -17,14 +17,13 @@ import {
 	chevronUp,
 	closeSmall,
 	pencil,
-	people as peopleIcon,
 	pin,
 	seen,
 	unseen,
 } from '@wordpress/icons';
 
 import BacklinksToolbarButton from './BacklinksToolbarButton';
-import { openDocumentVisibility } from './DocumentVisibilityHost';
+import ShareButton from './ShareButton';
 import DocumentEditedInfo from './DocumentEditedInfo';
 import FrozenBadge from './FrozenBadge';
 import { getPeekKind } from './peek/kinds';
@@ -281,17 +280,7 @@ function DetailShell( {
 					) : null }
 					{ toolbar.visibility ? (
 						<div className="cortext-row-detail__toolbar-group">
-							<Button
-								className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--icon"
-								icon={ peopleIcon }
-								label={ __(
-									'Who can see this document?',
-									'cortext'
-								) }
-								onClick={ () =>
-									openDocumentVisibility( documentId )
-								}
-							/>
+							<ShareButton postId={ documentId } />
 						</div>
 					) : null }
 					<div className="cortext-row-detail__toolbar-group cortext-row-detail__toolbar-group--end">
