@@ -171,8 +171,17 @@ export function reducer( state, action ) {
 			) {
 				return state;
 			}
+			// A document shown from memory can be refused before it's painted, and
+			// painting it must not bring it back. That takes the canvas away, so
+			// no document counts as painted either.
+			const unmounted = state.mountedDocumentId === action.id && {
+				mountedDocumentId: null,
+				displayedDocumentId: null,
+				displayedPostType: null,
+			};
 			return {
 				...state,
+				...unmounted,
 				active: {
 					kind: 'document-not-found',
 					forbidden: Boolean( action.forbidden ),

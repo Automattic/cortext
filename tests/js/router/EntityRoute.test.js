@@ -478,6 +478,64 @@ describe( 'EntityRoute', () => {
 		} );
 	} );
 
+	it( 'keeps formula values saved on an earlier visit when going back to a row', async () => {
+		const lastRow = () => mockCanvasProps.mock.calls.at( -1 )[ 0 ].row;
+		const read = {
+			...resolved( 251 ),
+			entity: {
+				id: 251,
+				cortext_hydrated_meta: { 'field-8': 'Tue, Jun 9th' },
+			},
+			traitIds: [ 2 ],
+		};
+		mockSplat = 'weekly-sync-251';
+		mockSearch = { collection: 2, collectionRow: 251 };
+		mockResolution = read;
+		holdTransitions = false;
+		const { rerender } = render( <EntityRoute /> );
+		await screen.findByTestId( 'canvas' );
+		mockDocumentRecord = {
+			id: 251,
+			cortext_hydrated_meta: { 'field-8': 'Thu, Jun 11th' },
+		};
+		rerender( <EntityRoute /> );
+
+		mockSplat = 'trips-300';
+		mockSearch = {};
+		mockResolution = resolved( 300 );
+		rerender( <EntityRoute /> );
+		await waitFor( () =>
+			expect( screen.getByTestId( 'canvas' ) ).toHaveTextContent( '300' )
+		);
+
+		// The resolver starts from what it read on the first visit.
+		mockSplat = 'weekly-sync-251';
+		mockSearch = { collection: 2, collectionRow: 251 };
+		mockResolution = { ...read, isResolving: true };
+		rerender( <EntityRoute /> );
+		await waitFor( () => expect( lastRow()?.id ).toBe( 251 ) );
+
+		expect( lastRow().cortext_hydrated_meta ).toEqual( {
+			'field-8': 'Thu, Jun 11th',
+		} );
+	} );
+
+	it( 'records a document shown from memory in Recents once it is checked', async () => {
+		mockSplat = 'recipes-42';
+		const checked = { ...resolved( 42 ), inTree: true };
+		mockResolution = { ...checked, isResolving: true };
+		holdTransitions = false;
+		const { rerender } = render( <EntityRoute /> );
+		await screen.findByTestId( 'canvas' );
+		expect( mockRecents.touchRecent ).not.toHaveBeenCalled();
+
+		mockResolution = checked;
+		rerender( <EntityRoute /> );
+
+		expect( mockRecents.touchRecent ).toHaveBeenCalledTimes( 1 );
+		expect( mockRecents.touchRecent ).toHaveBeenCalledWith( { id: 42 } );
+	} );
+
 	it( 'stops the Trash pane as soon as the URL leaves Trash', () => {
 		mockSplat = 'trash';
 		const { rerender } = render( <EntityRoute /> );

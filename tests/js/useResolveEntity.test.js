@@ -81,6 +81,109 @@ describe( 'isSettingsUri', () => {
 } );
 
 describe( 'useResolveDocument', () => {
+	// Drops what earlier tests opened: a changed locator isn't kept.
+	beforeEach( () =>
+		[ 42, 43, 96 ].forEach( ( id ) => notifyDocumentLocatorChanged( id ) )
+	);
+
+	describe( 'going back to a document', () => {
+		const locator = ( id, traitIds = [] ) => ( {
+			id,
+			rest_base: 'crtxt_documents',
+			trait_ids: traitIds,
+		} );
+
+		// Opens document 42 and then 43.
+		async function openTwo() {
+			locatorFetch
+				.mockResolvedValueOnce( locator( 42, [ 7 ] ) )
+				.mockResolvedValueOnce( locator( 43 ) );
+			recordFetch
+				.mockResolvedValueOnce( { id: 42, slug: 'recipes' } )
+				.mockResolvedValueOnce( { id: 43, slug: 'trips' } );
+			const hook = renderHook( ( { uri } ) => useResolveDocument( uri ), {
+				initialProps: { uri: 'recipes-42' },
+			} );
+			const { result, rerender } = hook;
+			await waitFor( () =>
+				expect( result.current.isResolving ).toBe( false )
+			);
+			rerender( { uri: 'trips-43' } );
+			await waitFor( () =>
+				expect( result.current.entity?.id ).toBe( 43 )
+			);
+			return hook;
+		}
+
+		it( 'shows what it was at once, then what it is now', async () => {
+			const { result, rerender } = await openTwo();
+			locatorFetch.mockResolvedValueOnce( locator( 42, [ 8 ] ) );
+			recordFetch.mockResolvedValueOnce( { id: 42, slug: 'dinners' } );
+			rerender( { uri: 'recipes-42' } );
+
+			expect( result.current ).toMatchObject( {
+				id: 42,
+				entity: { id: 42, slug: 'recipes' },
+				traitIds: [ 7 ],
+				isResolving: true,
+				notFound: false,
+			} );
+
+			await waitFor( () =>
+				expect( result.current.isResolving ).toBe( false )
+			);
+			expect( result.current.entity.slug ).toBe( 'dinners' );
+			expect( result.current.traitIds ).toEqual( [ 8 ] );
+			expect( locatorFetch ).toHaveBeenCalledTimes( 3 );
+			expect( recordFetch ).toHaveBeenCalledTimes( 3 );
+		} );
+
+		it.each( [
+			[ 404, false ],
+			[ 403, true ],
+		] )(
+			'stops showing it when the server answers %i',
+			async ( status, forbidden ) => {
+				const { result, rerender } = await openTwo();
+				locatorFetch.mockRejectedValueOnce( { data: { status } } );
+				rerender( { uri: 'recipes-42' } );
+				await waitFor( () =>
+					expect( result.current.isResolving ).toBe( false )
+				);
+
+				expect( result.current ).toMatchObject( {
+					entity: null,
+					notFound: true,
+					forbidden,
+				} );
+			}
+		);
+
+		it( 'keeps showing it when the check has no answer', async () => {
+			const { result, rerender } = await openTwo();
+			locatorFetch.mockRejectedValueOnce( new Error( 'offline' ) );
+			rerender( { uri: 'recipes-42' } );
+			await waitFor( () =>
+				expect( result.current.isResolving ).toBe( false )
+			);
+
+			expect( result.current.entity.slug ).toBe( 'recipes' );
+			expect( result.current.notFound ).toBe( false );
+		} );
+
+		it( 'waits for the server when its collections changed meanwhile', async () => {
+			const { result, rerender } = await openTwo();
+			act( () => notifyDocumentLocatorChanged( 42, [ 8 ] ) );
+			rerender( { uri: 'recipes-42' } );
+
+			expect( result.current.entity ).toBeNull();
+			expect( result.current.isResolving ).toBe( true );
+			await waitFor( () =>
+				expect( result.current.isResolving ).toBe( false )
+			);
+		} );
+	} );
+
 	it( 'returns not-resolving immediately when uri is empty', () => {
 		const { result } = renderHook( () => useResolveDocument( '' ) );
 

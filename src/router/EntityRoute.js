@@ -454,21 +454,19 @@ export default function EntityRoute( { history, onOpenSidebar = null } ) {
 				: undefined,
 		[ resolvedRowId ]
 	);
-	const resolvedRowHydratedMetaRef = useRef( {
-		entity: null,
-		recordHydratedMeta: undefined,
-	} );
+	// Going back to a row starts from the same resolver answer, so what the
+	// record said when that answer came is kept with it.
+	const hydratedMetaAtReadRef = useRef( new WeakMap() );
+	const hydratedMetaAtRead = hydratedMetaAtReadRef.current;
 	if (
-		resolvedRowHydratedMetaRef.current.entity !== documentResolution.entity
+		documentResolution.entity &&
+		! hydratedMetaAtRead.has( documentResolution.entity )
 	) {
-		resolvedRowHydratedMetaRef.current = {
-			entity: documentResolution.entity,
-			recordHydratedMeta,
-		};
+		hydratedMetaAtRead.set( documentResolution.entity, recordHydratedMeta );
 	}
 	const savedHydratedMeta =
 		recordHydratedMeta !==
-		resolvedRowHydratedMetaRef.current.recordHydratedMeta
+		hydratedMetaAtRead.get( documentResolution.entity )
 			? recordHydratedMeta
 			: undefined;
 	const resolvedRow = useMemo(
@@ -586,8 +584,13 @@ export default function EntityRoute( { history, onOpenSidebar = null } ) {
 			// passes the collection the row's properties come from. Everything
 			// in the page tree (pages, collections) just records the open
 			// document by id, whatever traits it carries. Browsing Trash or
-			// Archived opens documents that don't belong in Recents.
-			if ( ! target.fromLifecycle && documentResolution.inTree ) {
+			// Archived opens documents that don't belong in Recents. A document
+			// shown from memory waits for its check, so it's recorded once.
+			if (
+				! isResolving &&
+				! target.fromLifecycle &&
+				documentResolution.inTree
+			) {
 				touchRecent( { id: entity.id } );
 			}
 			return;
