@@ -49,9 +49,11 @@ jest.mock( '../../../src/components/notionExport', () => ( {
 } ) );
 
 const mockCurrentImport = jest.fn();
+const mockRunMarkdownImport = jest.fn();
 jest.mock( '../../../src/components/markdownUpload', () => ( {
 	...jest.requireActual( '../../../src/components/markdownUpload' ),
 	currentImport: () => mockCurrentImport(),
+	runMarkdownImport: ( ...args ) => mockRunMarkdownImport( ...args ),
 } ) );
 
 jest.mock( '@tanstack/react-router', () => ( {
@@ -131,6 +133,23 @@ describe( 'ImportPane', () => {
 		expect( await screen.findByText( 'Connected to Acme' ) ).toBeVisible();
 		expect( screen.getByText( 'Imports list' ) ).toBeVisible();
 		expect( mockMounts ).toBe( 1 );
+	} );
+
+	it( 'stays with an import of files that stopped halfway once it goes on', async () => {
+		mockCurrentImport.mockResolvedValue( {
+			id: 'md-1',
+			status: 'importing',
+			progress: { title: 'mem', phase: 'write', at: 1, total: 2 },
+		} );
+		mockRunMarkdownImport.mockReturnValue( new Promise( () => {} ) );
+		render( <ImportPane /> );
+
+		fireEvent.click(
+			await screen.findByRole( 'button', { name: 'Continue' } )
+		);
+
+		expect( await screen.findByText( 'Importing “mem”' ) ).toBeVisible();
+		expect( screen.getByRole( 'button', { name: 'Stop' } ) ).toBeVisible();
 	} );
 
 	it( 'opens an import of files that stopped halfway', async () => {

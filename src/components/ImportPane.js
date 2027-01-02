@@ -275,6 +275,8 @@ export default function ImportPane() {
 	} else if ( connection !== null && markdown.state.phase !== 'loading' ) {
 		if ( markdown.state.phase === 'paused' ) {
 			view = 'markdown';
+			// It stays there once the import goes on and isn't paused anymore.
+			setPicked( view );
 		} else {
 			view = isConnected || needsToken ? 'notion' : 'start';
 		}
