@@ -10,6 +10,8 @@ import {
 } from '../../src/folder/fileRevision';
 import OpenEditor, {
 	getEditedDocument,
+	isUnansweredSave,
+	noteUnanswered,
 	noteUpToDate,
 } from '../../src/folder/openEditors';
 
@@ -242,6 +244,28 @@ describe( 'saving a document that is open', () => {
 		view.unmount();
 		receive( documentWith( { title: 'Newer' } ) );
 		expect( getEditedDocument( 7 ).cortext_seen.title ).toBe( 'v Title' );
+	} );
+
+	it( 'keeps one copy of a save that is sent again and again without an answer', () => {
+		let reads = 0;
+		for ( let tries = 0; tries < 3; tries++ ) {
+			noteUnanswered( 7, {
+				get content() {
+					reads++;
+					return 'Mine';
+				},
+			} );
+		}
+		reads = 0;
+
+		// Looks through every copy, since none has this text.
+		const isOwn = isUnansweredSave(
+			registry,
+			documentWith( { content: 'Newer' } )
+		);
+
+		expect( isOwn ).toBe( false );
+		expect( reads ).toBe( 1 );
 	} );
 
 	it( 'leaves other requests alone', async () => {

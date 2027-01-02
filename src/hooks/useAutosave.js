@@ -12,7 +12,24 @@ import { DOCUMENT_CHANGED_ERROR } from '../folder/fileRevision';
 
 const DEBOUNCE_MS = 800;
 const MIN_SAVE_INTERVAL_MS = 2000;
+// After a failed save, the same edits are tried again on their own, waiting
+// twice as long each time so a server that's down isn't flooded.
+const FIRST_RETRY_MS = 5000;
+const MAX_RETRY_MS = 60000;
 const AUTOSAVE_ERROR_NOTICE_ID = 'cortext-autosave-error';
+
+// Whether the same save can work later. Most 4xx answers say it can't, such as
+// when the person may no longer edit the document. An expired session is a 403
+// too, but saving works again after logging in.
+function canWorkLater( error ) {
+	const status = error?.data?.status;
+	return (
+		! ( status >= 400 && status < 500 ) ||
+		status === 408 ||
+		status === 429 ||
+		error.code === 'rest_cookie_invalid_nonce'
+	);
+}
 
 function canSavePost( state ) {
 	return (
@@ -48,7 +65,7 @@ export default function useAutosave( options = {} ) {
 		isSaving,
 		didSucceed,
 		didFail,
-		isRefused,
+		saveError,
 		editsReference,
 		isPostLocked,
 		isReadOnlyPost,
@@ -63,12 +80,11 @@ export default function useAutosave( options = {} ) {
 			isSaving: editor.isSavingPost(),
 			didSucceed: editor.didPostSaveRequestSucceed(),
 			didFail: editor.didPostSaveRequestFail(),
-			isRefused:
-				select( coreDataStore ).getLastEntitySaveError(
-					'postType',
-					editor.getCurrentPostType(),
-					editor.getCurrentPostId()
-				)?.code === DOCUMENT_CHANGED_ERROR,
+			saveError: select( coreDataStore ).getLastEntitySaveError(
+				'postType',
+				editor.getCurrentPostType(),
+				editor.getCurrentPostId()
+			),
 			isPostLocked: editor.isPostLocked?.() ?? false,
 			isReadOnlyPost: selectCurrentPostReadOnlyState( select ) !== null,
 			editsReference:
@@ -79,8 +95,14 @@ export default function useAutosave( options = {} ) {
 		};
 	}, [] );
 
+	const isRefused = saveError?.code === DOCUMENT_CHANGED_ERROR;
+	const canRetry = canWorkLater( saveError );
+
 	const [ status, setStatus ] = useState( 'idle' );
 	const [ lastSavedAt, setLastSavedAt ] = useState( null );
+	const [ retries, setRetries ] = useState( 0 );
+	// Saves that failed since the last one that worked.
+	const failuresRef = useRef( 0 );
 
 	const debounceRef = useRef( null );
 	const lastSaveAtRef = useRef( 0 );
@@ -89,11 +111,13 @@ export default function useAutosave( options = {} ) {
 	const prevIsSavingRef = useRef( isSaving );
 	const savingTargetRef = useRef( null );
 	// Track the beforeunload cases worth interrupting: the document still has
-	// edits, and either the last save failed or saving is paused. Healthy saves
-	// still get a final flush and leave without a prompt.
+	// edits, and either the last save failed (even while it's tried again) or
+	// saving is paused. Healthy saves still get a final flush and leave without
+	// a prompt.
 	const unsavedRiskRef = useRef( false );
 	unsavedRiskRef.current =
-		isDirty && ( ( isPaused && ! isPostLocked ) || status === 'error' );
+		isDirty &&
+		( ( isPaused && ! isPostLocked ) || failuresRef.current > 0 );
 	// Show the failure snackbar once per failed-save streak. Background retries
 	// can cycle through saving and error repeatedly; the next successful save
 	// resets the latch.
@@ -373,8 +397,31 @@ export default function useAutosave( options = {} ) {
 		isSaveable,
 		isSaving,
 		minSaveIntervalMs,
+		retries,
 		saveCurrentPost,
 	] );
+
+	useEffect( () => {
+		if ( status !== 'error' || ! isDirty || ! canRetry ) {
+			return undefined;
+		}
+		const retry = () => {
+			failedEditsReferenceRef.current = null;
+			setRetries( ( count ) => count + 1 );
+		};
+		const timer = setTimeout(
+			retry,
+			Math.min(
+				FIRST_RETRY_MS * 2 ** ( failuresRef.current - 1 ),
+				MAX_RETRY_MS
+			)
+		);
+		window.addEventListener( 'online', retry );
+		return () => {
+			clearTimeout( timer );
+			window.removeEventListener( 'online', retry );
+		};
+	}, [ canRetry, isDirty, status ] );
 
 	useEffect( () => {
 		// tech-debt.md#td-autosave-save-completion: the editor store keeps didSucceed/didFail as level signals, but
@@ -410,9 +457,11 @@ export default function useAutosave( options = {} ) {
 			if ( isRefused ) {
 				// The document changed somewhere else, which the lock's
 				// notice asks about. Nothing failed.
+				failuresRef.current = 0;
 				setStatus( 'idle' );
 				return;
 			}
+			failuresRef.current += 1;
 			setStatus( 'error' );
 			// Successful autosaves stay quiet, so failures need a clear notice.
 			// Show it once when saving first fails; background retries would
@@ -433,6 +482,7 @@ export default function useAutosave( options = {} ) {
 			const latchedTarget = savingTargetRef.current;
 			savingTargetRef.current = null;
 			failedEditsReferenceRef.current = null;
+			failuresRef.current = 0;
 			setStatus( 'saved' );
 			setLastSavedAt( Date.now() );
 			if ( errorNoticeShownRef.current ) {
@@ -473,6 +523,7 @@ export default function useAutosave( options = {} ) {
 		}
 		lastPostIdRef.current = currentPostId;
 		failedEditsReferenceRef.current = null;
+		failuresRef.current = 0;
 		setStatus( 'idle' );
 		setLastSavedAt( null );
 	}, [ currentPostId ] );

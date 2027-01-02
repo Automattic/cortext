@@ -124,7 +124,11 @@ export function noteSaved( id, record, parts ) {
  */
 export function noteUnanswered( id, data ) {
 	const key = Number( id );
-	unanswered.set( key, [ ...( unanswered.get( key ) ?? [] ), data ] );
+	const sent = unanswered.get( key ) ?? [];
+	// Saves that are tried again send the same each time.
+	if ( ! sent.some( ( earlier ) => isSame( earlier, data ) ) ) {
+		unanswered.set( key, [ ...sent, data ] );
+	}
 }
 
 export const hasUnanswered = ( id ) => unanswered.has( Number( id ) );
