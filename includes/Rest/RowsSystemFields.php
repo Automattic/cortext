@@ -23,7 +23,7 @@ use WP_Error;
 
 final class RowsSystemFields {
 
-	public const DATE_OPERATORS = array( 'is', 'on', 'before', 'after', 'between' );
+	public const DATE_OPERATORS = array( 'is', 'on', 'before', 'after', 'beforeInc', 'afterInc', 'between' );
 
 	public const PERSON_OPERATORS = array( 'is', 'isNot', 'isAny', 'isNone' );
 

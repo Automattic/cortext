@@ -6,7 +6,9 @@ import { sanitizeCalculations } from '../components/tableCalculations';
 import { filesFieldIdFromPreview } from '../components/fields/filesPreviewIds';
 import { useCollectionRowsInvalidation } from './rowInvalidation';
 import { fetchRemainingRows } from './fetchRemainingRows';
+import useSiteDay from './useSiteDay';
 import { hasUsableFilterValue } from '../utils/filterConditions';
+import { hasRelativeDates } from '../utils/relativeDates';
 import { sortFromList, sortList } from '../utils/viewSorts';
 
 // tech-debt.md#td-rows-not-in-core-data: collection views read rows from
@@ -21,6 +23,7 @@ function serverFieldInfo( field ) {
 		filterable: field.filterable === true,
 		sortable: field.sortable === true,
 		type:
+			field.cortextFilterType ??
 			field.cortextQueryType ??
 			field.cortextFieldType ??
 			field.cortextType ??
@@ -563,6 +566,7 @@ export default function useCollectionRows(
 	const loadedQueryKeyRef = useRef( null );
 	const patchSeqRef = useRef( 0 );
 	const patchesRef = useRef( [] );
+	const day = useSiteDay( hasRelativeDates( view?.filters ) );
 	const queryPlan = collectionId
 		? buildQueryPlan( collectionId, view, fields, options )
 		: null;
@@ -645,7 +649,7 @@ export default function useCollectionRows(
 			mode: activeQueryPlan.mode,
 			args: activeQueryPlan.args,
 			fieldIds: customSchemaFieldIds( fields ),
-			refreshKey,
+			refreshKey: `${ refreshKey } ${ day }`,
 		};
 		const canReuseRows =
 			stateRef.current.hasResolved &&
@@ -778,7 +782,7 @@ export default function useCollectionRows(
 
 		return undefined;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [ collectionId, queryKey, refreshKey ] );
+	}, [ collectionId, queryKey, refreshKey, day ] );
 
 	return {
 		...state,

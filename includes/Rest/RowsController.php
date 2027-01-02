@@ -33,6 +33,7 @@ use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\FieldValueReadQuery;
 use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
+use Cortext\FieldValues\RelativeDate;
 use Cortext\FieldValues\TextValue;
 use Cortext\FieldValues\UrlTitle;
 use Cortext\Mention\People;
@@ -392,7 +393,7 @@ final class RowsController {
 		}
 
 		$field_ids     = Document::collection_field_ids( $collection->ID );
-		$row_query     = new RowsFilterQuery( ! $is_edit );
+		$row_query     = new RowsFilterQuery( ! $is_edit, $published['author'] ?? 0 );
 		$field_schema  = $row_query->field_schema_for( $collection_id );
 		$filter_schema = $field_schema;
 		$public_keys   = null;
@@ -500,19 +501,28 @@ final class RowsController {
 		// read. Filters, sorting and grouping then use those values.
 		$live         = $is_edit ? LiveValues::for_editor( $field_ids ) : new LiveValues();
 		$live_filters = false;
-		if ( null !== $live ) {
-			$row_query->replace_clauses_with(
-				function ( string $field_key, array $clause ) use ( $collection_id, $row_statuses, $live, &$live_filters ): ?array {
-					if ( ! $this->field_key_is_volatile_formula( $field_key ) ) {
-						return null;
-					}
-					$live_filters = true;
-					return $this->live_filter_clause( $collection_id, $row_statuses, $live, $field_key, $clause );
+		$row_query->replace_clauses_with(
+			function ( string $field_key, array $clause ) use ( $collection_id, $row_statuses, $live, &$live_filters ): ?array {
+				$is_rollup = 'rollup' === $this->field_type_of_key( $field_key );
+				if ( $is_rollup && Relations::reads_hidden_collection( $this->field_id_from_key( $field_key ) ) ) {
+					// Whichever way they ask, the answer would tell about
+					// documents this reader can't see.
+					return RowsFilterQuery::nothing_clause();
 				}
-			);
-		}
+				$value_of = match ( true ) {
+					$is_rollup => $this->rollup_filter_reader( $field_key, $live ),
+					null !== $live && $this->field_key_is_volatile_formula( $field_key ) => fn( WP_Post $post ): mixed => $live->value( $post, $this->field_id_from_key( $field_key ) ),
+					default => null,
+				};
+				if ( null === $value_of ) {
+					return null;
+				}
+				$live_filters = true;
+				return $this->calculated_filter_clause( $collection_id, $row_statuses, $value_of, $clause );
+			}
+		);
 
-		$filters    = $row_query->expand_status_groups( $request->get_param( 'filters' ), $field_schema );
+		$filters    = $row_query->resolve_filters( $request->get_param( 'filters' ), $field_schema );
 		$filter_sql = $row_query->compile_filters(
 			$filters,
 			$filter_schema,
@@ -855,7 +865,13 @@ final class RowsController {
 	 */
 	private function with_public_cache_headers( WP_REST_Response $response, WP_REST_Request $request ): WP_REST_Response {
 		if ( 'view' === $request->get_param( 'context' ) && ! is_user_logged_in() ) {
-			$response->header( 'Cache-Control', 'public, max-age=60, stale-while-revalidate=300' );
+			// A view that moves with today shows other rows from midnight on.
+			$response->header(
+				'Cache-Control',
+				RelativeDate::in_filters( $request->get_param( 'filters' ) )
+					? 'public, max-age=' . min( 60, RelativeDate::seconds_left_today() )
+					: 'public, max-age=60, stale-while-revalidate=300'
+			);
 		}
 		return $response;
 	}
@@ -3091,20 +3107,33 @@ final class RowsController {
 	}
 
 	/**
-	 * Swaps a filter on a formula that changes over time for the rows whose
-	 * live value matches it.
+	 * Reads a row's rollup for a filter, as the app shows it: on a published
+	 * page the filter is its author's, who saw those values.
 	 *
-	 * @param int        $collection_id Collection post ID.
-	 * @param string[]   $row_statuses  Statuses this reader sees.
-	 * @param LiveValues $live          Request memo.
-	 * @param string     $field_key     Formula field key.
-	 * @param array      $clause        Clause compiled for the stored value.
+	 * @param string          $field_key Rollup field key.
+	 * @param LiveValues|null $live      Request memo, when formulas are calculated for the reader.
+	 * @return callable(WP_Post):mixed
+	 */
+	private function rollup_filter_reader( string $field_key, ?LiveValues $live ): callable {
+		$field_id           = $this->field_id_from_key( $field_key );
+		$ctx                = new RowFormatContext();
+		$ctx->live_formulas = $live;
+		return fn( WP_Post $post ): mixed => $this->compute_rollup_value( $post->ID, $field_id, $ctx );
+	}
+
+	/**
+	 * Swaps a filter on a property that isn't stored for the rows whose value
+	 * matches it.
+	 *
+	 * @param int                     $collection_id Collection post ID.
+	 * @param string[]                $row_statuses  Statuses this reader sees.
+	 * @param callable(WP_Post):mixed $value_of      Calculates a row's value.
+	 * @param array                   $clause        Clause compiled for a stored value.
 	 * @return array SQL clause on the row ID.
 	 */
-	private function live_filter_clause( int $collection_id, array $row_statuses, LiveValues $live, string $field_key, array $clause ): array {
+	private function calculated_filter_clause( int $collection_id, array $row_statuses, callable $value_of, array $clause ): array {
 		global $wpdb;
 
-		$field_id = $this->field_id_from_key( $field_key );
 		$query    = new WP_Query(
 			array(
 				'post_type'      => Document::POST_TYPE,
@@ -3127,20 +3156,37 @@ final class RowsController {
 		$this->each_row_with_links(
 			$collection_id,
 			array_map( 'intval', $query->posts ),
-			static function ( WP_Post $post ) use ( $live, $field_id, $clause, &$matching ): void {
-				// Compared as the meta the materializer would store.
-				$value  = $live->value( $post, $field_id );
-				$values = null === $value || '' === $value ? array() : array( is_bool( $value ) ? ( $value ? '1' : '' ) : (string) $value );
-				if ( RowsMetaQuery::clause_matches( $clause, $values ) ) {
+			static function ( WP_Post $post ) use ( $value_of, $clause, &$matching ): void {
+				if ( RowsMetaQuery::clause_matches( $clause, self::as_stored( $value_of( $post ) ) ) ) {
 					$matching[] = $post->ID;
 				}
 			}
 		);
 
-		return array(
+		return count( $matching ) === 0 ? RowsFilterQuery::nothing_clause() : array(
 			'key'   => RowsMetaQuery::SQL_KEY,
-			'value' => count( $matching ) > 0 ? "{$wpdb->posts}.ID IN (" . implode( ',', $matching ) . ')' : '1 = 0',
+			'value' => "{$wpdb->posts}.ID IN (" . implode( ',', $matching ) . ')',
 		);
+	}
+
+	/**
+	 * A calculated value as the meta values it would be stored as.
+	 *
+	 * @param mixed $value Value, or several: documents, options, or the start and end of a range.
+	 * @return string[]
+	 */
+	private static function as_stored( mixed $value ): array {
+		if ( is_array( $value ) && array_key_exists( 'start', $value ) ) {
+			$value = implode( '/', array_filter( array( $value['start'], $value['end'] ) ) );
+		}
+		$values = array();
+		foreach ( is_array( $value ) ? $value : array( $value ) as $item ) {
+			$item = is_array( $item ) ? $item['id'] ?? null : $item;
+			if ( null !== $item && '' !== $item ) {
+				$values[] = is_bool( $item ) ? ( $item ? '1' : '' ) : (string) $item;
+			}
+		}
+		return $values;
 	}
 
 	/**
@@ -3239,11 +3285,12 @@ final class RowsController {
 		}
 
 		$field_id = $this->field_id_from_key( $field_key );
-		return (
-			$field_id > 0 &&
-			'formula' === (string) get_post_meta( $field_id, 'type', true ) &&
-			'1' === (string) get_post_meta( $field_id, 'formula_is_volatile', true )
-		);
+		return $field_id > 0 && LiveValues::is_volatile( $field_id );
+	}
+
+	private function field_type_of_key( string $field_key ): string {
+		$field_id = $this->field_id_from_key( $field_key );
+		return $field_id > 0 ? (string) get_post_meta( $field_id, 'type', true ) : '';
 	}
 
 	private function field_id_from_key( string $field_key ): int {

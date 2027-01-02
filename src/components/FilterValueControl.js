@@ -3,6 +3,7 @@ import {
 	CheckboxControl,
 	Dropdown,
 	SearchControl,
+	SelectControl,
 	TextControl,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalDropdownContentWrapper as DropdownContentWrapper,
@@ -16,10 +17,16 @@ import { __ } from '@wordpress/i18n';
 import { Icon, chevronDown } from '@wordpress/icons';
 
 import Chip from './fields/Chip';
+import RelationEditor from './relations/RelationEditor';
 import ValueDescription, {
 	useValueDescriptionId,
 } from './fields/ValueDescription';
 import { conditionValueKind } from '../utils/filterConditions';
+import {
+	isRelativeDate,
+	relativeDate,
+	relativeDateParts,
+} from '../utils/relativeDates';
 
 const TYPING_DELAY_MS = 400;
 const SEARCH_FROM_OPTIONS = 8;
@@ -102,6 +109,115 @@ function DateInput( { value, ...props } ) {
 			value={ typeof value === 'string' ? value.slice( 0, 10 ) : '' }
 			{ ...props }
 		/>
+	);
+}
+
+const EXACT_DATE = 'exact';
+const WHOLE_SPANS = [ 'this_week', 'this_month', 'this_year', 'past', 'next' ];
+const DATE_KINDS = [
+	{ value: EXACT_DATE, label: __( 'Exact date', 'cortext' ) },
+	{ value: 'today', label: __( 'Today', 'cortext' ) },
+	{ value: 'yesterday', label: __( 'Yesterday', 'cortext' ) },
+	{ value: 'tomorrow', label: __( 'Tomorrow', 'cortext' ) },
+	{ value: 'this_week', label: __( 'This week', 'cortext' ) },
+	{ value: 'this_month', label: __( 'This month', 'cortext' ) },
+	{ value: 'this_year', label: __( 'This year', 'cortext' ) },
+	{ value: 'past', label: __( 'In the past…', 'cortext' ) },
+	{ value: 'next', label: __( 'In the next…', 'cortext' ) },
+	{ value: 'ago', label: __( 'Some time ago…', 'cortext' ) },
+	{ value: 'from_now', label: __( 'Some time from now…', 'cortext' ) },
+];
+const UNITS = [
+	{ value: 'days', label: __( 'days', 'cortext' ) },
+	{ value: 'weeks', label: __( 'weeks', 'cortext' ) },
+	{ value: 'months', label: __( 'months', 'cortext' ) },
+	{ value: 'years', label: __( 'years', 'cortext' ) },
+];
+const UNITS_BY_KIND = {
+	past: UNITS,
+	next: UNITS,
+	ago: [
+		{ value: 'days', label: __( 'days ago', 'cortext' ) },
+		{ value: 'weeks', label: __( 'weeks ago', 'cortext' ) },
+		{ value: 'months', label: __( 'months ago', 'cortext' ) },
+		{ value: 'years', label: __( 'years ago', 'cortext' ) },
+	],
+	from_now: [
+		{ value: 'days', label: __( 'days from now', 'cortext' ) },
+		{ value: 'weeks', label: __( 'weeks from now', 'cortext' ) },
+		{ value: 'months', label: __( 'months from now', 'cortext' ) },
+		{ value: 'years', label: __( 'years from now', 'cortext' ) },
+	],
+};
+const MOST_UNITS = 9999;
+
+// A day of the calendar, or one that moves with today.
+function DayInput( { operator, value, onChange, label } ) {
+	const parts = isRelativeDate( value )
+		? relativeDateParts( value )
+		: { kind: EXACT_DATE };
+	const units = UNITS_BY_KIND[ parts.kind ];
+	const save = ( next ) => onChange( relativeDate( { ...parts, ...next } ) );
+	return (
+		<div className="cortext-filter-day">
+			<SelectControl
+				__next40pxDefaultSize
+				__nextHasNoMarginBottom
+				hideLabelFromVision
+				label={ __( 'Day', 'cortext' ) }
+				value={ parts.kind }
+				options={ DATE_KINDS.filter(
+					( { value: kind } ) =>
+						operator === 'on' ||
+						kind === parts.kind ||
+						! WHOLE_SPANS.includes( kind )
+				) }
+				onChange={ ( kind ) =>
+					kind === EXACT_DATE
+						? onChange( undefined )
+						: save( {
+								kind,
+								count: parts.count ?? 7,
+								unit: parts.unit ?? 'days',
+						  } )
+				}
+			/>
+			{ parts.kind === EXACT_DATE ? (
+				<DateInput
+					label={ label }
+					value={ value }
+					onChange={ onChange }
+				/>
+			) : null }
+			{ units ? (
+				<div className="cortext-filter-day__span">
+					<TypedInput
+						type="number"
+						min={ 1 }
+						max={ MOST_UNITS }
+						label={ __( 'How many', 'cortext' ) }
+						value={ parts.count }
+						onChange={ ( next ) =>
+							save( {
+								count: Math.min(
+									MOST_UNITS,
+									Math.max( 1, Math.round( next ?? 1 ) )
+								),
+							} )
+						}
+					/>
+					<SelectControl
+						__next40pxDefaultSize
+						__nextHasNoMarginBottom
+						hideLabelFromVision
+						label={ __( 'Unit', 'cortext' ) }
+						value={ parts.unit }
+						options={ units }
+						onChange={ ( unit ) => save( { unit } ) }
+					/>
+				</div>
+			) : null }
+		</div>
 	);
 }
 
@@ -252,6 +368,30 @@ export default function FilterValueControl( {
 				value={ value }
 				onChange={ onChange }
 				label={ label }
+			/>
+		);
+	}
+	if ( kind === 'date' && operator !== 'between' ) {
+		return (
+			<DayInput
+				operator={ operator }
+				value={ value }
+				onChange={ onChange }
+				label={ label }
+			/>
+		);
+	}
+	if ( kind === 'documents' ) {
+		return (
+			<RelationEditor
+				value={ value ?? [] }
+				relation={ { targetCollectionId: field.relatedCollectionId } }
+				onSave={ ( ids ) =>
+					onChange( ids.length > 0 ? ids : undefined )
+				}
+				label={ label }
+				defaultOpen={ false }
+				canAddDocuments={ false }
 			/>
 		);
 	}

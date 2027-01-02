@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from '@wordpress/element';
 import { addQueryArgs } from '@wordpress/url';
 
 import { fetchRemainingRows } from './fetchRemainingRows';
+import useSiteDay from './useSiteDay';
 import { sortList } from '../utils/viewSorts';
 
 const MANUAL_SORT_ID = 'manual';
@@ -74,8 +75,14 @@ export async function fetchRowsPage( url, args ) {
 // `all` mode it loads every row of the view once and the browser pages them.
 export default function usePublicRows( rowsInit, page = 1 ) {
 	const mode = rowsInit?.mode;
+	// A cached page can bring the rows of a day that's over.
 	const embeddedPage =
-		mode === 'pages' && rowsInit.firstPage ? rowsInit.firstPage : null;
+		mode === 'pages' &&
+		rowsInit.firstPage &&
+		! ( rowsInit.firstPage.until * 1000 <= Date.now() )
+			? rowsInit.firstPage
+			: null;
+	const day = useSiteDay( rowsInit?.daily === true );
 	const [ state, setState ] = useState( () =>
 		embeddedPage?.page === page
 			? stateFromBody( embeddedPage )
@@ -154,7 +161,7 @@ export default function usePublicRows( rowsInit, page = 1 ) {
 			requestIdRef.current++;
 		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [ rowsInit, requestKey, attempt ] );
+	}, [ rowsInit, requestKey, attempt, day ] );
 
 	return {
 		...state,

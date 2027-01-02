@@ -19,6 +19,7 @@ namespace Cortext\Fields;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\FieldValues\PlaceValue;
+use Cortext\PostType\Field;
 
 final class FieldTypeRegistry {
 
@@ -35,10 +36,14 @@ final class FieldTypeRegistry {
 
 	private const NUMBER_OPERATORS = array(
 		'is',
+		'isNot',
 		'greaterThan',
+		'greaterThanOrEqual',
 		'lessThan',
+		'lessThanOrEqual',
 		'between',
 		'isEmpty',
+		'isNotEmpty',
 	);
 
 	private const DATE_OPERATORS = array(
@@ -46,8 +51,11 @@ final class FieldTypeRegistry {
 		'on',
 		'before',
 		'after',
+		'beforeInc',
+		'afterInc',
 		'between',
 		'isEmpty',
+		'isNotEmpty',
 	);
 
 	private const SELECT_OPERATORS = array(
@@ -55,6 +63,8 @@ final class FieldTypeRegistry {
 		'isNot',
 		'isAny',
 		'isNone',
+		'isEmpty',
+		'isNotEmpty',
 	);
 
 	private const MULTISELECT_OPERATORS = array(
@@ -62,6 +72,20 @@ final class FieldTypeRegistry {
 		'notContains',
 		'isAny',
 		'isNone',
+		'isEmpty',
+		'isNotEmpty',
+	);
+
+	private const RELATION_OPERATORS = array(
+		'isAny',
+		'isNone',
+		'isEmpty',
+		'isNotEmpty',
+	);
+
+	private const FILES_OPERATORS = array(
+		'isEmpty',
+		'isNotEmpty',
 	);
 
 	private const CHECKBOX_OPERATORS = array(
@@ -153,17 +177,17 @@ final class FieldTypeRegistry {
 		),
 		'relation'    => array(
 			'sortable'     => true,
-			'filterable'   => false,
+			'filterable'   => true,
 			'text_like'    => false,
 			'wp_meta_type' => 'string',
-			'operators'    => array(),
+			'operators'    => self::RELATION_OPERATORS,
 		),
 		'files'       => array(
 			'sortable'     => false,
-			'filterable'   => false,
+			'filterable'   => true,
 			'text_like'    => false,
 			'wp_meta_type' => 'integer',
-			'operators'    => array(),
+			'operators'    => self::FILES_OPERATORS,
 		),
 		'person'      => array(
 			'sortable'     => true,
@@ -289,7 +313,47 @@ final class FieldTypeRegistry {
 	}
 
 	public static function capabilities_for_field( int $field_id, string $type = '' ): array {
-		return self::capabilities_for( self::effective_type_for_field( $field_id, $type ) );
+		$effective_type = self::effective_type_for_field( $field_id, $type );
+		return array( 'sortable' => self::is_sortable( $effective_type ) )
+			+ self::filter_capabilities( self::filter_type_for_field( $field_id, $effective_type ) );
+	}
+
+	/**
+	 * Whether a type can be filtered, and the operators it takes.
+	 *
+	 * @param string $filter_type Type from filter_type_for_field().
+	 * @return array{filterable:bool,operators:string[]}
+	 */
+	public static function filter_capabilities( string $filter_type ): array {
+		return array_intersect_key( self::capabilities_for( $filter_type ), array_flip( array( 'filterable', 'operators' ) ) );
+	}
+
+	/**
+	 * The type filters read a property as. A rollup reads as what it shows: a
+	 * number, a date, or the values of the property it brings in, any of which
+	 * can match.
+	 *
+	 * @param int    $field_id       Field post ID.
+	 * @param string $effective_type Type from effective_type_for_field().
+	 */
+	public static function filter_type_for_field( int $field_id, string $effective_type ): string {
+		if ( 'rollup' !== $effective_type ) {
+			return $effective_type;
+		}
+		$aggregator = (string) get_post_meta( $field_id, 'rollup_aggregator', true );
+		$is_dates   = in_array( $aggregator, array( 'earliest', 'latest', 'date_range' ), true );
+		if ( ! $is_dates && ! in_array( $aggregator, array( 'show_original', 'show_unique' ), true ) ) {
+			return 'number';
+		}
+		$target_id   = Field::rollup_target( $field_id );
+		$target_type = is_int( $target_id ) && $target_id > 0 ? self::effective_type_for_field( $target_id ) : 'text';
+		if ( $is_dates ) {
+			return 'datetime' === $target_type ? 'datetime' : 'date';
+		}
+		return match ( $target_type ) {
+			'select', 'relation' => 'multiselect',
+			default => $target_type,
+		};
 	}
 
 	public static function wp_meta_type_for_field( int $field_id, string $type = '' ): string {

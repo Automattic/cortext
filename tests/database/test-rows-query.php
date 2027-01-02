@@ -16,10 +16,12 @@ namespace Cortext\Tests\Database;
 
 use Cortext\FieldValues\DateTimeValue;
 use Cortext\FieldValues\FieldValueIndex;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\PostType\Document;
 use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
 use PHPUnit\Framework\TestCase;
+use DateTimeZone;
 use WP_REST_Request;
 
 final class Test_Rows_Query extends TestCase {
@@ -166,11 +168,21 @@ final class Test_Rows_Query extends TestCase {
 			'number compares as a number'      => array( $where( $filter( 'number', 'greaterThan', 9 ) ), array( 'Alpha', 'Bravo' ) ),
 			'number below zero'                => array( $where( $filter( 'number', 'lessThan', 0 ) ), array( 'Charlie' ) ),
 			'number between includes the ends' => array( $where( $filter( 'number', 'between', array( -3, 9.5 ) ) ), array( 'Bravo', 'Charlie' ) ),
+			'number is not keeps empty rows'   => array( $where( $filter( 'number', 'isNot', 9.5 ) ), array( 'Alpha', 'Charlie', 'Delta empty' ) ),
+			'number is at least'               => array( $where( $filter( 'number', 'greaterThanOrEqual', 9.5 ) ), array( 'Alpha', 'Bravo' ) ),
+			'number is at most'                => array( $where( $filter( 'number', 'lessThanOrEqual', 9.5 ) ), array( 'Bravo', 'Charlie' ) ),
+			'number is not empty'              => array( $where( $filter( 'number', 'isNotEmpty' ) ), array( 'Alpha', 'Bravo', 'Charlie' ) ),
 			'number is empty'                  => array( $where( $filter( 'number', 'isEmpty' ) ), array( 'Delta empty' ) ),
 
 			'a day inside a date range'        => array( $where( $filter( 'date', 'on', '2026-01-05' ) ), array( 'Alpha', 'Charlie' ) ),
 			'date before looks at the start'   => array( $where( $filter( 'date', 'before', '2026-01-05' ) ), array( 'Charlie' ) ),
 			'date after looks at the start'    => array( $where( $filter( 'date', 'after', '2026-01-03' ) ), array( 'Alpha', 'Bravo' ) ),
+			'date on or before'                => array( $where( $filter( 'date', 'beforeInc', '2026-01-05' ) ), array( 'Alpha', 'Charlie' ) ),
+			'date on or after'                 => array( $where( $filter( 'date', 'afterInc', '2026-01-05' ) ), array( 'Alpha', 'Bravo' ) ),
+			'date is not empty'                => array( $where( $filter( 'date', 'isNotEmpty' ) ), array( 'Alpha', 'Bravo', 'Charlie' ) ),
+			'on or before a day, with time'    => array( $where( $filter( 'when', 'beforeInc', '2026-01-05' ) ), array( 'Alpha', 'Charlie' ) ),
+			'on or before a moment'            => array( $where( $filter( 'when', 'beforeInc', '2026-01-05T10:00:00Z' ) ), array( 'Alpha', 'Charlie' ) ),
+			'on or after a moment'             => array( $where( $filter( 'when', 'afterInc', '2026-01-05T10:00:00Z' ) ), array( 'Alpha' ) ),
 			'dates that overlap'               => array( $where( $filter( 'date', 'between', array( '2026-01-07', '2026-02-10' ) ) ), array( 'Bravo', 'Charlie' ) ),
 			'a day inside a time range'        => array( $where( $filter( 'when', 'on', '2026-01-05' ) ), array( 'Alpha', 'Charlie' ) ),
 			'the day a time range ends'        => array( $where( $filter( 'when', 'on', '2026-01-06' ) ), array( 'Charlie' ) ),
@@ -184,6 +196,8 @@ final class Test_Rows_Query extends TestCase {
 			'tags contain'                     => array( $where( $filter( 'tags', 'contains', 'blue' ) ), array( 'Alpha', 'Bravo' ) ),
 			'tags with two matches list once'  => array( $where( $filter( 'tags', 'isAny', array( 'red', 'blue' ) ) ), array( 'Alpha', 'Bravo' ) ),
 			'tags are none of'                 => array( $where( $filter( 'tags', 'isNone', array( 'red', 'green' ) ) ), array( 'Bravo', 'Delta empty' ) ),
+			'select is empty'                  => array( $where( $filter( 'select', 'isEmpty' ) ), array( 'Delta empty' ) ),
+			'tags are not empty, listed once'  => array( $where( $filter( 'tags', 'isNotEmpty' ) ), array( 'Alpha', 'Bravo', 'Charlie' ) ),
 			'checked'                          => array( $where( $filter( 'checkbox', 'isChecked' ) ), array( 'Alpha', 'Charlie' ) ),
 			'unchecked includes never set'     => array( $where( $filter( 'checkbox', 'isUnchecked' ) ), array( 'Bravo', 'Delta empty' ) ),
 
@@ -355,6 +369,161 @@ final class Test_Rows_Query extends TestCase {
 			),
 		);
 		$this->assertSame( array( 'For Aardvark', 'For Zebra', 'Not linked' ), $this->titles( $params ) );
+	}
+
+	/**
+	 * Tasks linked to clients, with rollups that read them.
+	 *
+	 * @param int $task_owner Owner of the tasks; the clients are the admin's.
+	 * @return array{0:int,1:array<string,int>} The tasks, and the clients by name.
+	 */
+	private static function create_linked_tasks( int $task_owner = 1 ): array {
+		$linked_to          = self::create_collection( 'Clients' );
+		self::$keys['size'] = self::create_property( $linked_to, 'size', 'number' );
+		self::$keys['city'] = self::create_property( $linked_to, 'city', 'text' );
+		$clients            = array(
+			'Acme' => self::create_row(
+				$linked_to,
+				'Acme',
+				array(
+					'size' => '40',
+					'city' => 'Bilbao',
+				)
+			),
+			'Bolt' => self::create_row( $linked_to, 'Bolt', array( 'size' => '5' ) ),
+			'Gone' => self::create_row( $linked_to, 'Gone', array( 'size' => '90' ) ),
+		);
+		wp_trash_post( $clients['Gone'] );
+
+		$tasks = self::create_collection( 'Linked tasks' );
+		wp_update_post(
+			array(
+				'ID'          => $tasks,
+				'post_author' => $task_owner,
+			)
+		);
+		self::$keys['client'] = self::create_property( $tasks, 'client', 'relation' );
+		$relation_id          = (int) substr( self::$keys['client'], 6 );
+		update_post_meta( $relation_id, 'related_collection_id', $linked_to );
+		foreach (
+			array(
+				'clients' => array( 'count', '' ),
+				'staff'   => array( 'sum', 'size' ),
+				'cities'  => array( 'show_original', 'city' ),
+			) as $name => list( $aggregator, $target )
+		) {
+			self::$keys[ $name ] = self::create_property( $tasks, $name, 'rollup' );
+			$rollup_id           = (int) substr( self::$keys[ $name ], 6 );
+			update_post_meta( $rollup_id, 'rollup_relation_field_id', $relation_id );
+			update_post_meta( $rollup_id, 'rollup_aggregator', $aggregator );
+			update_post_meta( $rollup_id, 'rollup_target_field_id', '' === $target ? 0 : (int) substr( self::$keys[ $target ], 6 ) );
+		}
+
+		self::create_row( $tasks, 'For Acme', array( 'client' => (string) $clients['Acme'] ) );
+		self::create_row( $tasks, 'For both', array( 'client' => array( (string) $clients['Acme'], (string) $clients['Bolt'] ) ) );
+		self::create_row( $tasks, 'For Gone', array( 'client' => (string) $clients['Gone'] ) );
+		self::create_row( $tasks, 'For nobody' );
+		return array( $tasks, $clients );
+	}
+
+	private function titles_where( int $collection_id, string $field, string $operator, mixed $value = null ): array {
+		return $this->titles(
+			array(
+				'trait'   => $collection_id,
+				'filters' => array(
+					array(
+						'field'    => $field,
+						'operator' => $operator,
+						'value'    => $value,
+					),
+				),
+			)
+		);
+	}
+
+	public function test_relations_filter_by_the_documents_the_app_shows(): void {
+		list( $tasks, $clients ) = self::create_linked_tasks();
+		$acme                    = array( (string) $clients['Acme'] );
+
+		$this->assertSame( array( 'For Acme', 'For both' ), $this->titles_where( $tasks, 'client', 'isAny', $acme ) );
+		$this->assertSame( array( 'For Gone', 'For nobody' ), $this->titles_where( $tasks, 'client', 'isNone', $acme ) );
+		$this->assertSame( array( 'For Gone', 'For nobody' ), $this->titles_where( $tasks, 'client', 'isEmpty' ) );
+		$this->assertSame( array( 'For Acme', 'For both' ), $this->titles_where( $tasks, 'client', 'isNotEmpty' ) );
+	}
+
+	public function test_rollups_filter_by_what_they_show(): void {
+		list( $tasks ) = self::create_linked_tasks();
+
+		$this->assertSame( array( 'For both' ), $this->titles_where( $tasks, 'clients', 'greaterThan', 1 ) );
+		$this->assertSame( array( 'For Gone', 'For nobody' ), $this->titles_where( $tasks, 'staff', 'lessThan', 40 ) );
+		$this->assertSame( array( 'For both' ), $this->titles_where( $tasks, 'staff', 'is', 45 ) );
+		$this->assertSame( array( 'For Acme', 'For both' ), $this->titles_where( $tasks, 'cities', 'contains', 'bilb' ) );
+		$this->assertSame( array( 'For Gone', 'For nobody' ), $this->titles_where( $tasks, 'cities', 'isEmpty' ) );
+	}
+
+	public function test_filters_tell_nothing_about_a_collection_the_reader_cannot_open(): void {
+		$author_id               = (int) wp_insert_user(
+			array(
+				'user_login' => uniqid( 'author' ),
+				'user_pass'  => 'x',
+				'role'       => 'author',
+			)
+		);
+		list( $tasks, $clients ) = self::create_linked_tasks( $author_id );
+		wp_set_current_user( $author_id );
+		try {
+			$this->assertCount( 4, $this->titles( array( 'trait' => $tasks ) ) );
+			$acme = array( (string) $clients['Acme'] );
+			foreach (
+				array(
+					array( 'client', 'isAny', $acme ),
+					array( 'client', 'isNone', $acme ),
+					array( 'client', 'isEmpty', null ),
+					array( 'client', 'isNotEmpty', null ),
+					array( 'clients', 'greaterThan', 0 ),
+					array( 'clients', 'lessThan', 1 ),
+					array( 'cities', 'contains', 'Bilbao' ),
+					array( 'cities', 'isEmpty', null ),
+					array( 'cities', 'notContains', 'Bilbao' ),
+				) as list( $field, $operator, $value )
+			) {
+				$this->assertSame( array(), $this->titles_where( $tasks, $field, $operator, $value ), "{$field} {$operator}" );
+			}
+		} finally {
+			wp_set_current_user( 1 );
+		}
+	}
+
+	public function test_people_filter_by_the_reader_and_count_guests(): void {
+		$collection_id       = self::create_collection( 'Assigned' );
+		self::$keys['owner'] = self::create_property( $collection_id, 'owner', 'person' );
+		self::create_row( $collection_id, 'Mine', array( 'owner' => '1' ) );
+		self::create_row( $collection_id, 'Theirs', array( 'owner' => '987654' ) );
+		$guest_row = self::create_row( $collection_id, 'A guest' );
+		add_post_meta( $guest_row, PersonGuests::key( (int) substr( self::$keys['owner'], 6 ) ), wp_slash( '[{"name":"Ada"}]' ) );
+		self::create_row( $collection_id, 'Nobody yet' );
+
+		$this->assertSame( array( 'Mine' ), $this->titles_where( $collection_id, 'owner', 'isAny', array( 'me' ) ) );
+		$this->assertSame( array( 'Mine', 'Theirs' ), $this->titles_where( $collection_id, 'owner', 'isAny', array( 'me', '987654' ) ) );
+		$this->assertSame( array( 'Theirs', 'A guest', 'Nobody yet' ), $this->titles_where( $collection_id, 'owner', 'isNone', array( 'me' ) ) );
+		$this->assertSame( array( 'Nobody yet' ), $this->titles_where( $collection_id, 'owner', 'isEmpty' ) );
+		$this->assertSame( array( 'Mine', 'Theirs', 'A guest' ), $this->titles_where( $collection_id, 'owner', 'isNotEmpty' ) );
+		$this->assertCount( 4, $this->titles_where( $collection_id, 'created_by', 'isAny', array( 'me' ) ) );
+		$this->assertCount( 4, $this->titles_where( $collection_id, 'created_at', 'afterInc', 'relative:today' ) );
+	}
+
+	public function test_a_cleared_number_is_not_zero(): void {
+		$collection_id        = self::create_collection( 'Cleared' );
+		self::$keys['amount'] = self::create_property( $collection_id, 'amount', 'number' );
+		self::create_row( $collection_id, 'Cleared', array( 'amount' => '' ) );
+		self::create_row( $collection_id, 'Zero', array( 'amount' => '0' ) );
+
+		foreach ( array( '0', '1' ) as $with_index ) {
+			update_option( self::INDEX_OPTION, $with_index );
+			$this->assertSame( array( 'Zero' ), $this->titles_where( $collection_id, 'amount', 'lessThan', 5 ) );
+			$this->assertSame( array( 'Zero' ), $this->titles_where( $collection_id, 'amount', 'is', 0 ) );
+			$this->assertSame( array( 'Cleared' ), $this->titles_where( $collection_id, 'amount', 'isNot', 0 ) );
+		}
 	}
 
 	public function test_manual_order_decides_the_list_and_its_neighbours(): void {
@@ -727,6 +896,56 @@ final class Test_Rows_Query extends TestCase {
 		delete_post_meta( $row_id, self::$keys['score'] );
 		$index->flush_pending_sync();
 		$this->assertSame( array(), $this->titles( $above_five ) );
+	}
+
+	public function test_relative_dates_follow_the_sites_day(): void {
+		$collection_id       = self::create_collection( 'Days' );
+		self::$keys['day']    = self::create_property( $collection_id, 'day', 'date' );
+		self::$keys['moment'] = self::create_property( $collection_id, 'moment', 'datetime' );
+		$midnight             = current_datetime()->setTime( 0, 0 );
+		foreach (
+			array(
+				'Yesterday' => '-1 second',
+				'Today'     => '+0 seconds',
+				'Tonight'   => '+1 day -1 second',
+				'Tomorrow'  => '+1 day',
+				'Next week' => '+7 days',
+			) as $title => $offset
+		) {
+			$moment = $midnight->modify( $offset );
+			self::create_row(
+				$collection_id,
+				$title,
+				array(
+					'day'    => $moment->format( 'Y-m-d' ),
+					'moment' => $moment->setTimezone( new DateTimeZone( 'UTC' ) )->format( DATE_RFC3339 ),
+				)
+			);
+		}
+		( new FieldValueIndex() )->rebuild_collections( array( $collection_id ), true );
+
+		foreach ( array( '0', '1' ) as $with_index ) {
+			update_option( self::INDEX_OPTION, $with_index );
+			foreach ( array( 'day', 'moment' ) as $field ) {
+				$titles = fn( string $operator, string $value ): array => $this->titles(
+					array(
+						'trait'   => $collection_id,
+						'filters' => array(
+							array(
+								'field'    => $field,
+								'operator' => $operator,
+								'value'    => "relative:{$value}",
+							),
+						),
+					)
+				);
+				$this->assertSame( array( 'Today', 'Tonight' ), $titles( 'on', 'today' ), $field );
+				$this->assertSame( array( 'Yesterday' ), $titles( 'before', 'today' ), $field );
+				$this->assertSame( array( 'Tomorrow', 'Next week' ), $titles( 'after', 'today' ), $field );
+				$this->assertSame( array( 'Today', 'Tonight', 'Tomorrow', 'Next week' ), $titles( 'on', 'next_7_days' ), $field );
+				$this->assertSame( array( 'Yesterday', 'Today', 'Tonight' ), $titles( 'on', 'past_1_days' ), $field );
+			}
+		}
 	}
 
 	public function test_the_index_answers_the_queries_it_supports(): void {

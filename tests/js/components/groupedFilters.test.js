@@ -3,6 +3,7 @@ import {
 	valueMatchesFilters,
 } from '../../../src/components/groupedFilters';
 import { sortByDateRangeStart } from '../../../src/utils/dateRange';
+import { addDays, siteToday } from '../../../src/utils/siteDay';
 
 const fields = [
 	{
@@ -127,6 +128,28 @@ describe( 'date range filters', () => {
 				],
 			} )
 		).toEqual( [ 1, 3 ] );
+	} );
+
+	it( 'reads relative dates as the days they mean today', () => {
+		const today = siteToday();
+		const field = {
+			id: 'when',
+			type: 'date',
+			getValue: ( { item } ) => item.meta.when,
+		};
+		const matches = ( offset, operator, value ) =>
+			valueMatchesFilters( field, addDays( today, offset ), [
+				{ field: 'when', operator, value: `relative:${ value }` },
+			] );
+
+		expect( matches( 0, 'on', 'today' ) ).toBe( true );
+		expect( matches( 1, 'on', 'today' ) ).toBe( false );
+		expect( matches( 7, 'on', 'next_7_days' ) ).toBe( true );
+		expect( matches( 8, 'on', 'next_7_days' ) ).toBe( false );
+		expect( matches( -1, 'before', 'today' ) ).toBe( true );
+		expect( matches( 0, 'before', 'today' ) ).toBe( false );
+		expect( matches( 0, 'after', 'today' ) ).toBe( false );
+		expect( matches( 1, 'after', 'today' ) ).toBe( true );
 	} );
 
 	it( 'leaves out ranges covering a not-on day', () => {

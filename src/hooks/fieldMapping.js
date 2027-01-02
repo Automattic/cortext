@@ -395,7 +395,15 @@ function checkboxFieldValue( item, id ) {
 
 // The server's operators for the built-in properties. See
 // `RowsSystemFields` in `includes/Rest/RowsSystemFields.php`.
-const SYSTEM_DATE_OPERATORS = [ 'is', 'on', 'before', 'after', 'between' ];
+const SYSTEM_DATE_OPERATORS = [
+	'is',
+	'on',
+	'before',
+	'after',
+	'beforeInc',
+	'afterInc',
+	'between',
+];
 const SYSTEM_PERSON_OPERATORS = [ 'is', 'isNot', 'isAny', 'isNone' ];
 
 function systemDateField( id, label ) {
@@ -453,11 +461,28 @@ function systemPersonField( id, label, elements ) {
 	};
 }
 
+// The choices of a person filter. "Me" is whoever looks at the view.
 function personElements( people ) {
-	return ( people ?? [] ).map( ( person ) => ( {
-		value: person.id,
-		label: person.name,
-	} ) );
+	return [
+		{ value: 'me', label: __( 'Me', 'cortext' ) },
+		...( people ?? [] ).map( ( person ) => ( {
+			value: person.id,
+			label: person.name,
+		} ) ),
+	];
+}
+
+// Filters read a rollup as what it shows. `filter_type_for_field()` in
+// `includes/Fields/FieldTypeRegistry.php` decides the same on the server.
+function filterType( queryType, meta ) {
+	if ( queryType !== 'rollup' ) {
+		return queryType;
+	}
+	const display = rollupDisplayType( meta );
+	if ( display !== 'rollup-date-range' ) {
+		return display;
+	}
+	return meta?.rollup_target_type === 'datetime' ? 'datetime' : 'date';
 }
 
 // Returns the four read-only built-in properties shown alongside each
@@ -563,10 +588,14 @@ export function mapField( field, people = [] ) {
 		recordId: field.id,
 		cortextType: type,
 		cortextQueryType: queryType,
+		cortextFilterType: filterType( queryType, field.meta ),
 		sortable: capabilities.sortable === true,
 		filterable: capabilities.filterable === true,
 		operators,
-		filterBy: dataViewsFilterByForType( queryType, operators ),
+		filterBy: dataViewsFilterByForType(
+			filterType( queryType, field.meta ),
+			operators
+		),
 		relatedCollectionId: relation?.targetCollectionId,
 		relationMultiple: relation?.multiple,
 		rollupAggregator: field.meta?.rollup_aggregator,
@@ -775,6 +804,8 @@ export function mapField( field, people = [] ) {
 					display === 'relation' || display === 'multiselect'
 						? 'array'
 						: 'text',
+				elements:
+					display === 'person' ? personElements( people ) : elements,
 				editable: false,
 				enableSorting: false,
 				filterBy: false,

@@ -93,11 +93,12 @@ final class PublishedView {
 	}
 
 	/**
-	 * The view a token names, while it's still published.
+	 * The view a token names, while it's still published. Its `author` is the
+	 * one of the document it's saved in, or 0 when it's saved elsewhere.
 	 *
 	 * @param string $token         Token from for_views().
 	 * @param int    $collection_id Collection the request lists.
-	 * @return array{view:array,keys:array<string,true>,source:int}|null
+	 * @return array{view:array,keys:array<string,true>,source:int,author:int}|null
 	 */
 	public static function read( string $token, int $collection_id ): ?array {
 		$claims = self::decrypt( $token );
@@ -116,6 +117,7 @@ final class PublishedView {
 				'view'   => $claims['view'],
 				'keys'   => array_fill_keys( $claims['keys'], true ),
 				'source' => $source_id,
+				'author' => 0,
 			) : null;
 		}
 
@@ -124,6 +126,7 @@ final class PublishedView {
 			'view'   => $view,
 			'keys'   => PublicViewFields::keys( $view, Document::collection_field_ids( $collection_id ), SubItems::settings( $collection_id )['children_field'] ?? '' ),
 			'source' => $source_id,
+			'author' => (int) $source->post_author,
 		);
 	}
 

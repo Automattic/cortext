@@ -298,6 +298,44 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		}
 	}
 
+	public function test_rows_with_relative_dates_are_not_kept_past_midnight(): void {
+		$init = $this->render_init(
+			array(
+				'type'    => 'table',
+				'filters' => array(
+					array(
+						'relation' => 'OR',
+						'filters'  => array(
+							array(
+								'field'    => 'created_at',
+								'operator' => 'on',
+								'value'    => 'relative:today',
+							),
+							array(
+								'field'    => 'title',
+								'operator' => 'is',
+								'value'    => 'Not here',
+							),
+						),
+					),
+				),
+			)
+		);
+
+		$this->assertTrue( $init['rows']['daily'] );
+		$midnight = current_datetime()->modify( 'tomorrow' )->getTimestamp();
+		$this->assertEqualsWithDelta( $midnight, $init['rows']['firstPage']['until'], 2 );
+		$this->assertStringNotContainsString( 'relative:', (string) wp_json_encode( $init ) );
+
+		$response = $this->query_rows(
+			array(
+				'context'            => 'view',
+				PublishedView::PARAM => self::view_token( $this->source_id, $this->collection_id ),
+			)
+		);
+		$this->assertMatchesRegularExpression( '/^public, max-age=\d+$/', $response->get_headers()['Cache-Control'] );
+	}
+
 	public function test_public_rows_link_only_to_pages_readers_can_open(): void {
 		$query = $this->public_query( $this->page_showing_the_field() );
 		$rows  = $this->query_rows( $query )->get_data()['rows'] ?? array();

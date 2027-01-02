@@ -394,12 +394,12 @@ final class FieldValueReadQuery {
 			return false;
 		}
 
-		$join = $this->field_filter_join( $field, $operator, $filter['value'] ?? null, $collection_id, ++$alias_counter, $post_statuses );
-		if ( null === $join ) {
+		$where = $this->field_filter_where( $field, $operator, $filter['value'] ?? null, $collection_id, ++$alias_counter, $post_statuses );
+		if ( null === $where ) {
 			return false;
 		}
 
-		$plan['joins'][]    = $join;
+		$plan['where'][]    = $where;
 		$plan['uses_index'] = true;
 		return true;
 	}
@@ -427,7 +427,20 @@ final class FieldValueReadQuery {
 		};
 	}
 
-	private function field_filter_join( array $field, string $operator, mixed $value, int $collection_id, int $index, array $post_statuses ): ?string {
+	/**
+	 * WHERE clause for the rows whose value matches a filter. Each filter reads
+	 * its rows once, as a list: with a join per filter, SQLite can read every
+	 * value of a property again for each row.
+	 *
+	 * @param array    $field         Field schema entry.
+	 * @param string   $operator      Filter operator.
+	 * @param mixed    $value         Raw filter value.
+	 * @param int      $collection_id Collection (trait) post ID.
+	 * @param int      $index         Number for the alias.
+	 * @param string[] $post_statuses Row post statuses visible to this request.
+	 * @return string|null Null when the index can't answer the filter.
+	 */
+	private function field_filter_where( array $field, string $operator, mixed $value, int $collection_id, int $index, array $post_statuses ): ?string {
 		$type     = (string) ( $field['type'] ?? '' );
 		$field_id = $this->field_id_from_schema( $field );
 		if ( $field_id <= 0 ) {
@@ -456,9 +469,8 @@ final class FieldValueReadQuery {
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 		return $wpdb->prepare(
-			" INNER JOIN {$table} AS {$alias}
-				ON ({$alias}.row_id = p.ID
-				AND {$alias}.collection_id = %d
+			"p.ID IN (SELECT {$alias}.row_id FROM {$table} AS {$alias}
+				WHERE {$alias}.collection_id = %d
 				AND {$alias}.field_id = %d
 				AND {$this->post_status_sql( $alias, $post_statuses )}
 				AND {$predicate_sql})",
@@ -514,6 +526,14 @@ final class FieldValueReadQuery {
 			),
 			'greaterThan' => array(
 				'sql'  => 'fvf_PLACEHOLDER.value_number > %f',
+				'args' => array( $number ),
+			),
+			'greaterThanOrEqual' => array(
+				'sql'  => 'fvf_PLACEHOLDER.value_number >= %f',
+				'args' => array( $number ),
+			),
+			'lessThanOrEqual' => array(
+				'sql'  => 'fvf_PLACEHOLDER.value_number <= %f',
 				'args' => array( $number ),
 			),
 			'lessThan' => array(

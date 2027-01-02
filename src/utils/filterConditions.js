@@ -47,6 +47,8 @@ const LABELS = {
 	select: LIST,
 	multiselect: LIST,
 	person: LIST,
+	relation: LIST,
+	files: {},
 	checkbox: CHECKBOX,
 };
 
@@ -80,6 +82,7 @@ export function hasUsableFilterValue( filter ) {
 
 export function filterFieldType( field ) {
 	return (
+		field?.cortextFilterType ??
 		field?.cortextQueryType ??
 		field?.cortextFieldType ??
 		field?.cortextType ??
@@ -112,16 +115,16 @@ export function conditionOperators( field ) {
  *
  * @param {Object} field    Field as DataViews takes it.
  * @param {string} operator Operator.
- * @return {?string} `text`, `number`, `date` or `options`; null when it needs none.
+ * @return {?string} `text`, `number`, `date`, `options` or `documents`; null when it needs none.
  */
 export function conditionValueKind( field, operator ) {
 	if ( VALUELESS.includes( operator ) ) {
 		return null;
 	}
-	if ( operator === 'isAny' || operator === 'isNone' ) {
-		return 'options';
-	}
 	const type = filterFieldType( field );
+	if ( operator === 'isAny' || operator === 'isNone' ) {
+		return type === 'relation' ? 'documents' : 'options';
+	}
 	if ( type === 'date' || type === 'datetime' ) {
 		return 'date';
 	}

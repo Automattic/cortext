@@ -96,6 +96,66 @@ final class Test_Published_Views extends TestCase {
 		$this->assertSame( array( 'Secret', 'Open two' ), $rows );
 	}
 
+	public function test_a_view_of_the_readers_own_documents_shows_visitors_none(): void {
+		foreach ( array( 'isAny', 'isNone' ) as $operator ) {
+			$this->assertSame( array(), $this->rows_of( $this->publish_view( 'table', $operator, array( 'me' ), 'created_by' ) ) );
+		}
+	}
+
+	public function test_a_filter_on_documents_visitors_cannot_open_still_picks_the_same_rows(): void {
+		wp_set_current_user( 1 );
+		$client      = self::create_document( 'Hidden client', 'private' );
+		$clients     = self::create_document( 'Hidden clients', 'private' );
+		$relation    = self::create_property( 'relation' );
+		$relation_id = (int) substr( $relation, 6 );
+		update_post_meta( $relation_id, 'related_collection_id', $clients );
+		$count    = self::create_property( 'rollup' );
+		$count_id = (int) substr( $count, 6 );
+		update_post_meta( $count_id, 'rollup_relation_field_id', $relation_id );
+		update_post_meta( $count_id, 'rollup_aggregator', 'count' );
+		$open_two = get_posts(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'title'       => 'Open two',
+			)
+		)[0]->ID;
+		add_post_meta( $open_two, $relation, (string) $client );
+		$page_id = $this->publish_view( 'table', 'isAny', array( (string) $client ), $relation );
+		wp_set_current_user( 0 );
+
+		$this->assertSame( array( 'Open two' ), $this->rows_of( $page_id ) );
+		// What a rollup reads there isn't the visitor's to know.
+		$this->assertSame( array(), $this->rows_of( $this->publish_view( 'table', 'greaterThan', 0, $count ) ) );
+		$this->assertSame( array(), $this->rows_of( $this->publish_view( 'table', 'lessThan', 1, $count ) ) );
+	}
+
+	public function test_a_page_tells_its_author_nothing_about_documents_they_cannot_open(): void {
+		wp_set_current_user( 1 );
+		$client   = self::create_document( 'Their client', 'private' );
+		$relation = self::create_property( 'relation' );
+		update_post_meta( (int) substr( $relation, 6 ), 'related_collection_id', self::create_document( 'Their clients', 'private' ) );
+		$author_id = (int) wp_insert_user(
+			array(
+				'user_login' => uniqid( 'author' ),
+				'user_pass'  => 'x',
+				'role'       => 'author',
+			)
+		);
+		wp_set_current_user( $author_id );
+
+		foreach (
+			array(
+				array( 'isAny', array( (string) $client ) ),
+				array( 'isNone', array( (string) $client ) ),
+				array( 'isEmpty', null ),
+				array( 'isNotEmpty', null ),
+			) as list( $operator, $value )
+		) {
+			$this->assertSame( array(), $this->rows_of( $this->publish_view( 'table', $operator, $value, $relation ) ), $operator );
+		}
+	}
+
 	public function test_a_collection_without_an_address_is_in_no_public_list(): void {
 		$lists = static function (): array {
 			$rest  = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );

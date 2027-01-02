@@ -4702,6 +4702,20 @@ final class SeedDummyCollections {
 													'any' => array(
 														'Status' => array( 'isAny', array( 'Blocked' ) ),
 														'Tags'   => array( 'isAny', array( 'blocked' ) ),
+														'Due'    => array( 'before', 'relative:today' ),
+													),
+												)
+											)
+										),
+										$this->heading( 'Up for grabs', 2 ),
+										$this->data_view_block(
+											$collection_ids['tasks'] ?? 0,
+											$this->view_with(
+												$collection_ids['tasks'] ?? 0,
+												array(
+													'filters' => array(
+														'Status'   => array( 'isNone', array( 'group:done' ) ),
+														'Assignee' => array( 'isEmpty', null ),
 													),
 												)
 											)

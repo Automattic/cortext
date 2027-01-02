@@ -116,7 +116,7 @@ final class Test_Post_Type_Field extends BaseTestCase {
 			array(
 				'sortable'   => true,
 				'filterable' => true,
-				'operators'  => array( 'is', 'isNot', 'isAny', 'isNone' ),
+				'operators'  => array( 'is', 'isNot', 'isAny', 'isNone', 'isEmpty', 'isNotEmpty' ),
 			),
 			$data['cortext_capabilities']
 		);

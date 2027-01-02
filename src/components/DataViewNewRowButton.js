@@ -23,6 +23,7 @@ import {
 	useCreateRowFromTemplate,
 } from '../documents/actions';
 
+import { isRelativeDate } from '../utils/relativeDates';
 import SortableTemplateItems from './SortableTemplateItems';
 import TemplatesManagerModal from './TemplatesManagerModal';
 
@@ -45,7 +46,12 @@ function prefillFromFilters( filters, fieldIds ) {
 		if ( ! field || field === 'title' ) {
 			continue;
 		}
-		if ( Array.isArray( value ) || value === null || value === undefined ) {
+		if (
+			Array.isArray( value ) ||
+			value === null ||
+			value === undefined ||
+			isRelativeDate( value )
+		) {
 			continue;
 		}
 		if ( ! fieldIds.has( field ) ) {
