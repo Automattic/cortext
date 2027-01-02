@@ -80,18 +80,32 @@ function useTourContext() {
 		[ documentId ]
 	);
 
+	// Trash and Archived show their documents too, at `trash/<id>`.
+	const lifecycle =
+		target.fromLifecycle ??
+		( [ 'trash', 'archived' ].includes( target.kind )
+			? target.kind
+			: null );
+
+	// A document's address follows its title, so a rename changes the address
+	// without leaving the screen.
+	const place =
+		target.kind === 'document' && target.id
+			? `${ lifecycle ?? 'document' }/${ target.id }`
+			: splat;
+
 	// Moving to another screen bumps the count and unsettles it in the same
 	// render, so no step sees the new screen as settled. A screen counts as
 	// settled once the user has stayed on it for a moment, which keeps a step
 	// that fits any screen from slipping in while one is loading.
 	const [ visit, setVisit ] = useState( {
-		splat,
+		place,
 		navigations: 0,
 		settled: false,
 	} );
-	if ( visit.splat !== splat ) {
+	if ( visit.place !== place ) {
 		setVisit( {
-			splat,
+			place,
 			navigations: visit.navigations + 1,
 			settled: false,
 		} );
@@ -104,13 +118,6 @@ function useTourContext() {
 		);
 		return () => window.clearTimeout( timer );
 	}, [ navigations ] );
-
-	// Trash and Archived show their documents too, at `trash/<id>`.
-	const lifecycle =
-		target.fromLifecycle ??
-		( [ 'trash', 'archived' ].includes( target.kind )
-			? target.kind
-			: null );
 
 	return {
 		screen: target.kind,
