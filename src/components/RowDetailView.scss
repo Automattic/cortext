@@ -1110,7 +1110,8 @@
 
 	&__property-visibility.components-button {
 		position: absolute;
-		inset: 0 0 auto auto;
+		inset-block-start: 2px;
+		inset-inline-end: 0;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -1127,18 +1128,17 @@
 		color: var(--cortext-row-detail-layout-affordance-color);
 		opacity: 0.62;
 
-		&.is-pressed {
-			background: transparent;
-			box-shadow: none;
-			color: var(--cortext-row-detail-layout-affordance-color);
-		}
-
 		&:hover:not(:disabled),
 		&:focus-visible:not(:disabled) {
 			background: transparent;
 			box-shadow: none;
 			color: var(--cortext-row-detail-text);
 			opacity: 0.82;
+		}
+
+		&:focus-visible:not(:disabled) {
+			outline: var(--cortext-focus-ring);
+			opacity: 1;
 		}
 	}
 

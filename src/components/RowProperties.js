@@ -1209,7 +1209,6 @@ function RowProperty( {
 								? __( 'Hide in documents', 'cortext' )
 								: __( 'Show in documents', 'cortext' )
 						}
-						isPressed={ isVisibleInLayout }
 						size="small"
 						variant="tertiary"
 						onClick={ () => onLayoutVisibilityToggle?.( field.id ) }
