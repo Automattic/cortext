@@ -479,7 +479,7 @@ describe( 'useAutosave: debounce', () => {
 		expect( savePost ).not.toHaveBeenCalled();
 	} );
 
-	it( 'does not retry the same failed edits until they change', () => {
+	it( 'does not retry the same failed edits right away', () => {
 		const savePost = jest.fn();
 		useDispatch.mockReturnValue( {
 			savePost,
@@ -567,6 +567,141 @@ describe( 'useAutosave: debounce', () => {
 			jest.advanceTimersByTime( 800 );
 		} );
 		expect( savePost ).toHaveBeenCalledTimes( 1 );
+	} );
+} );
+
+describe( 'useAutosave: retries after a failed save', () => {
+	const fail = ( rerender ) =>
+		simulateFailedEditorSave( rerender, { isDirty: true } );
+	const wait = ( ms ) =>
+		act( async () => void jest.advanceTimersByTime( ms ) );
+	let savePost;
+
+	beforeEach( () => {
+		savePost = jest.fn();
+		useDispatch.mockReturnValue( {
+			savePost,
+			editPost: jest.fn(),
+			createErrorNotice: jest.fn(),
+			createSuccessNotice: jest.fn(),
+		} );
+		setStoreState( { isDirty: true } );
+	} );
+
+	it( 'saves the same edits on its own, waiting longer each time', async () => {
+		const { rerender } = renderHook( () => useAutosave() );
+
+		for ( const seconds of [ 5, 10, 20, 40, 60, 60 ] ) {
+			savePost.mockClear();
+			fail( rerender );
+			await wait( seconds * 1000 );
+			expect( savePost ).not.toHaveBeenCalled();
+			await wait( 2000 );
+			expect( savePost ).toHaveBeenCalledTimes( 1 );
+		}
+	} );
+
+	it( 'saves as soon as the connection is back', async () => {
+		const { rerender } = renderHook( () => useAutosave() );
+		fail( rerender );
+
+		act( () => void window.dispatchEvent( new Event( 'online' ) ) );
+		await wait( 800 );
+
+		expect( savePost ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'stops once a save works, and starts over with the next failure', async () => {
+		const { rerender } = renderHook( () => useAutosave() );
+		fail( rerender );
+		fail( rerender );
+		act( () => {
+			setStoreState( { isSaving: true } );
+			rerender();
+		} );
+		act( () => {
+			setStoreState( { didSucceed: true } );
+			rerender();
+		} );
+		savePost.mockClear();
+
+		await wait( 120000 );
+		expect( savePost ).not.toHaveBeenCalled();
+
+		fail( rerender );
+		await wait( 5000 );
+		await wait( 2000 );
+		expect( savePost ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'stops when the document changed somewhere else', async () => {
+		const { rerender } = renderHook( () => useAutosave() );
+		fail( rerender );
+		simulateFailedEditorSave( rerender, {
+			isDirty: true,
+			saveError: { code: 'cortext_document_changed' },
+		} );
+
+		await wait( 120000 );
+		act( () => void window.dispatchEvent( new Event( 'online' ) ) );
+		await wait( 2000 );
+
+		expect( savePost ).not.toHaveBeenCalled();
+	} );
+
+	it( 'starts over with the next failure after a refused save', async () => {
+		const { rerender } = renderHook( () => useAutosave() );
+		fail( rerender );
+		fail( rerender );
+		simulateFailedEditorSave( rerender, {
+			isDirty: true,
+			saveError: { code: 'cortext_document_changed' },
+		} );
+
+		fail( rerender );
+		await wait( 5000 );
+		await wait( 2000 );
+
+		expect( savePost ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it.each( [
+		[ 403, 'rest_cannot_edit', 0 ],
+		[ 404, 'rest_post_invalid_id', 0 ],
+		[ 403, 'rest_cookie_invalid_nonce', 1 ],
+		[ 408, 'invalid_json', 1 ],
+		[ 429, 'invalid_json', 1 ],
+		[ 503, 'invalid_json', 1 ],
+	] )(
+		'after a %i (%s) it tries again %i times',
+		async ( httpStatus, code, times ) => {
+			const { result, rerender } = renderHook( () => useAutosave() );
+			simulateFailedEditorSave( rerender, {
+				isDirty: true,
+				saveError: { code, data: { status: httpStatus } },
+			} );
+
+			await wait( 5000 );
+			act( () => void window.dispatchEvent( new Event( 'online' ) ) );
+			await wait( 2000 );
+
+			expect( savePost ).toHaveBeenCalledTimes( times );
+			expect( result.current.status ).toBe( 'error' );
+		}
+	);
+
+	it( 'still asks before leaving while it tries again', () => {
+		const { rerender } = renderHook( () => useAutosave() );
+		fail( rerender );
+		act( () => {
+			setStoreState( { isDirty: true, isSaving: true } );
+			rerender();
+		} );
+
+		const event = new Event( 'beforeunload', { cancelable: true } );
+		window.dispatchEvent( event );
+
+		expect( event.defaultPrevented ).toBe( true );
 	} );
 } );
 
