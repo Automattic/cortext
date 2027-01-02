@@ -1,0 +1,184 @@
+@use "@wordpress/base-styles/variables" as *;
+
+.cortext-ai-header {
+	display: grid;
+	justify-items: start;
+	gap: $grid-unit-10;
+
+	// Lines up the arrow with the text below.
+	.components-button {
+		margin-inline-start: -6px;
+	}
+
+	p,
+	.components-text {
+		max-width: 600px;
+	}
+}
+
+.cortext-ai-section {
+	display: grid;
+	gap: $grid-unit-15;
+
+	> header {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: $grid-unit-10;
+		min-height: $grid-unit-40;
+	}
+}
+
+.cortext-ai-list,
+.cortext-ai-empty {
+	margin: 0;
+	padding: 0;
+	border: $border-width solid var(--cortext-experiments-border);
+	border-radius: $radius-large;
+	background: var(--cortext-experiments-surface);
+}
+
+.cortext-ai-list {
+	list-style: none;
+
+	> li {
+		margin: 0;
+
+		+ li {
+			border-top: $border-width solid var(--cortext-experiments-border);
+		}
+	}
+
+	&.is-off .cortext-ai-tile {
+		opacity: 0.55;
+	}
+
+	.cortext-ai-session:first-child {
+		border-top: 0;
+	}
+}
+
+.cortext-ai-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: $grid-unit-15;
+	padding: 10px $grid-unit-10 10px $grid-unit-20;
+
+	&__text {
+		display: grid;
+		flex: 1 1 140px;
+		gap: 1px;
+		min-width: 0;
+
+		strong {
+			font-weight: 500;
+			overflow-wrap: anywhere;
+		}
+
+		> span {
+			font-size: $helptext-font-size;
+		}
+	}
+
+	&__state {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0 0.3em;
+		color: var(--cortext-experiments-text-muted);
+		overflow-wrap: anywhere;
+
+		.cortext-ai-dot {
+			margin-inline-end: 2px;
+		}
+	}
+
+	&__choice {
+		display: grid;
+		justify-items: start;
+		gap: $grid-unit-20;
+		padding: $grid-unit-10 $grid-unit-20 $grid-unit-20;
+
+		.cortext-ai-picker {
+			width: 100%;
+		}
+	}
+}
+
+.cortext-ai-tools-pane .components-combobox-control__suggestions-container {
+	background: var(--cortext-canvas-surface);
+}
+
+.cortext-ai-nav.components-button {
+	gap: $grid-unit-15;
+	width: 100%;
+	height: auto;
+	min-height: 44px;
+	padding: 6px $grid-unit-15 6px $grid-unit-20;
+	font-weight: 500;
+	text-align: start;
+
+	svg {
+		flex: none;
+	}
+}
+
+.cortext-ai-nav__detail {
+	flex: 1;
+	min-width: 0;
+	color: var(--cortext-experiments-text-muted);
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+	text-align: end;
+}
+
+.cortext-ai-hidden {
+	display: flex;
+	align-items: center;
+	gap: $grid-unit-15;
+	min-height: 44px;
+	padding: 4px $grid-unit-10 4px $grid-unit-20;
+
+	svg {
+		flex: none;
+		fill: currentcolor;
+	}
+
+	> span {
+		flex: 1;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+}
+
+.cortext-ai-empty {
+	display: grid;
+	justify-items: center;
+	gap: $grid-unit-10;
+	padding: $grid-unit-40 $grid-unit-30;
+	text-align: center;
+
+	p {
+		margin: 0 0 $grid-unit-10;
+		color: var(--cortext-experiments-text-muted);
+	}
+
+	&__tiles {
+		display: flex;
+		gap: $grid-unit-10;
+		margin-bottom: $grid-unit-10;
+	}
+}
+
+.cortext-ai-wait {
+	display: flex;
+	align-items: baseline;
+	gap: $grid-unit-15;
+
+	p {
+		margin: $grid-unit-05 0 0;
+		color: var(--cortext-experiments-text-muted);
+	}
+}

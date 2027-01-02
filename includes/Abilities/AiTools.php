@@ -11,6 +11,7 @@ namespace Cortext\Abilities;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Rest\AiActivityController;
 use Cortext\Runtime\Features;
 use WP\MCP\Abilities\McpAbilityExposure;
 use WP_Ability;
@@ -82,11 +83,22 @@ final class AiTools {
 		}
 	}
 
+	/**
+	 * Whether someone turned it on. The desktop app keeps it next to the site,
+	 * where the program that talks to the apps checks it without WordPress.
+	 */
 	public static function is_on(): bool {
+		if ( ( new Features() )->is_desktop() ) {
+			return (bool) AiActivityController::ledger()?->is_on();
+		}
 		return '1' === get_option( self::OPTION );
 	}
 
 	public static function turn( bool $on ): void {
+		if ( ( new Features() )->is_desktop() ) {
+			AiActivityController::ledger()?->turn( $on );
+			return;
+		}
 		update_option( self::OPTION, $on ? '1' : '0', false );
 	}
 

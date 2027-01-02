@@ -62,7 +62,6 @@ final class AiToolsController {
 			array(
 				'enabled' => AiTools::is_on(),
 				'address' => AiTools::address(),
-				'command' => AiTools::command(),
 				'others'  => AiTools::others(),
 			),
 			200

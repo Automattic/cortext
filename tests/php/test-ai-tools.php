@@ -14,6 +14,7 @@ use Cortext\Abilities\AiTools;
 use Cortext\Abilities\DocumentGet;
 use Cortext\Abilities\WriteAbilities;
 use Cortext\PostType\Document;
+use Cortext\Rest\AiActivityController;
 use Cortext\Rest\AiToolsController;
 use WorDBless\BaseTestCase;
 use WP_Abilities_Registry;
@@ -166,6 +167,29 @@ final class Test_Ai_Tools extends BaseTestCase {
 		putenv( 'CORTEXT_DESKTOP_MCP_COMMAND' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv -- Puts it back.
 	}
 
+	/**
+	 * The switch is the one the connections check too, next to the site.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_the_desktop_site_keeps_the_switch_next_to_it(): void {
+		define( 'CORTEXT_DESKTOP', true );
+		update_option( 'cortext_ai_tools_enabled', '1' );
+		$this->assertFalse( AiTools::is_on() );
+
+		putenv( 'CORTEXT_DESKTOP_MCP_LEDGER=' . dirname( __DIR__, 2 ) . '/apps/desktop/runtime/mcp/ledger.php' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv -- What the app does.
+		$dir = dirname( untrailingslashit( ABSPATH ) ) . '/.ai-tools';
+		$this->assertFalse( AiTools::is_on() );
+		AiTools::turn( true );
+		$this->assertTrue( AiTools::is_on() );
+		$this->assertTrue( AiActivityController::ledger()->is_on() );
+
+		array_map( 'unlink', array( "{$dir}/.lock", "{$dir}/state.json" ) );
+		rmdir( $dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+		putenv( 'CORTEXT_DESKTOP_MCP_LEDGER' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv -- Puts it back.
+	}
+
 	public function test_lists_what_else_the_connection_offers(): void {
 		$this->register_cortext_abilities();
 		$this->register_other( 'other/look', true, true );
@@ -218,7 +242,6 @@ final class Test_Ai_Tools extends BaseTestCase {
 			array(
 				'enabled' => true,
 				'address' => null,
-				'command' => null,
 				'others'  => array(),
 			),
 			$this->request()->get_data()
