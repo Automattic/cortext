@@ -356,6 +356,114 @@ test.describe( 'The same document in two tabs', () => {
 		await expectNoNotice( second );
 	} );
 
+	test.describe( 'with people', () => {
+		let me;
+		let leo;
+		const people = async ( requestUtils ) =>
+			(
+				await requestUtils.rest( {
+					path: `${ DOCUMENTS }/${ row.id }`,
+					params: { context: 'edit' },
+				} )
+			).meta[ `field-${ fields.Team }` ];
+		const team = ( page ) =>
+			canvas( page ).getByRole( 'button', { name: 'Team', exact: true } );
+		const addLeo = async ( page ) => {
+			await team( page ).click();
+			await page
+				.locator( '.cortext-person-edit__results' )
+				.getByRole( 'button', { name: leo.name } )
+				.click();
+		};
+		const remove = ( page, name ) =>
+			page.getByRole( 'button', { name: `Remove ${ name }` } ).click();
+
+		test.beforeEach( async ( { requestUtils } ) => {
+			me = await requestUtils.rest( { path: '/wp/v2/users/me' } );
+			const login = `leo${ uniqueSuffix() }`.toLowerCase();
+			leo = await requestUtils.createUser( {
+				username: login,
+				email: `${ login }@example.com`,
+				password: `${ login }-password`,
+				roles: [ 'editor' ],
+			} );
+			created.push( `/wp/v2/users/${ leo.id }?reassign=${ me.id }` );
+			const field = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ collection.id }/fields`,
+				data: { title: 'Team', type: 'person' },
+			} );
+			fields.Team = field.id;
+			created.push( `/wp/v2/crtxt_fields/${ field.id }` );
+			await change( requestUtils, {
+				meta: { [ `field-${ field.id }` ]: [ me.id ] },
+			} );
+		} );
+
+		test( 'saves a person added and then removed', async ( {
+			page,
+			requestUtils,
+		} ) => {
+			await openRowTab( page );
+			await addLeo( page );
+			await expect
+				.poll( () => people( requestUtils ) )
+				.toEqual( [ me.id, leo.id ] );
+			await remove( page, leo.name );
+			await expect
+				.poll( () => people( requestUtils ) )
+				.toEqual( [ me.id ] );
+		} );
+
+		test( 'asks before replacing them, and keeps them along with an icon', async ( {
+			page,
+			requestUtils,
+		} ) => {
+			await openBoth( page );
+			await addLeo( page );
+			await expect
+				.poll( () => people( requestUtils ) )
+				.toEqual( [ me.id, leo.id ] );
+
+			// The icon is picked while the answer is on its way.
+			let answer;
+			const picked = new Promise( ( resolve ) => {
+				answer = resolve;
+			} );
+			await second.route(
+				( url ) =>
+					decodeURIComponent( url.href ).includes(
+						`crtxt_documents/${ row.id }`
+					),
+				async ( route ) => {
+					if ( route.request().method() !== 'GET' ) {
+						await picked;
+					}
+					await route.fallback();
+				}
+			);
+			await team( second ).click();
+			await remove( second, me.name );
+			await second.keyboard.press( 'Escape' );
+			await pickIcon( second, '😀' );
+			answer();
+			await expect( keep( second ) ).toBeVisible();
+			expect( await people( requestUtils ) ).toEqual( [ me.id, leo.id ] );
+			// It asks again if something was still being saved.
+			await expect( async () => {
+				await keep( second ).click( { timeout: 1000 } );
+				await expect( keep( second ) ).toHaveCount( 0, {
+					timeout: 2000,
+				} );
+			} ).toPass();
+			await expect.poll( () => people( requestUtils ) ).toEqual( [] );
+			await expect
+				.poll( async () => ( await saved( requestUtils ) ).icon )
+				.toBe( '😀' );
+			await expectNoNotice( second );
+		} );
+	} );
+
 	test( 'asks at the side of a collection too', async ( {
 		page,
 		requestUtils,
@@ -564,9 +672,9 @@ test.describe( 'The same document in two tabs', () => {
 				if ( route.request().method() === 'GET' || lost ) {
 					return route.continue();
 				}
-				lost++;
 				await route.fetch();
 				await route.abort();
+				lost++;
 			} );
 			await typeText( page, ' one' );
 			await expect.poll( () => lost ).toBe( 1 );

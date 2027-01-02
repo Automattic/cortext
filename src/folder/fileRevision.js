@@ -1,5 +1,6 @@
 import apiFetch from '@wordpress/api-fetch';
 
+import { changedMetaEntries, propertyIdOfMetaKey } from '../hooks/fieldIds';
 import isSame from '../utils/isSame';
 import {
 	getEditedDocument,
@@ -22,6 +23,7 @@ const PARTS = [ 'title', 'content', 'featured_media' ];
 
 const WRITE_METHODS = [ 'POST', 'PUT', 'PATCH' ];
 const DOCUMENT_PATH = /\/wp\/v2\/crtxt_documents\/(\d+)(?:[/?]|$)/;
+const AUTOSAVE_PATH = /\/autosaves(?:[/?]|$)/;
 
 /**
  * The id of the document a request saves, or null for any other request.
@@ -72,7 +74,7 @@ export function onlyChanges( data, base ) {
 			( [ key ] ) => ! PARTS.includes( key ) || isChanged( key )
 		)
 	);
-	const changedMeta = Object.entries( meta ?? {} ).filter( ( [ key ] ) =>
+	const changedMeta = changedMetaEntries( meta, ( key ) =>
 		isChanged( `meta.${ key }` )
 	);
 	return changedMeta.length
@@ -83,14 +85,20 @@ export function onlyChanges( data, base ) {
 /**
  * What a save sends, without the properties that have changed here since it
  * was put together. A property's own save sends nothing else, and it can go
- * back to an earlier value.
+ * back to an earlier value. A person and a place take several keys.
  *
  * @param {Object}   data  What the save would send.
  * @param {Function} isOld Whether a part had that value earlier.
  * @return {Object} What it sends.
  */
 export function withoutOldProperties( data, isOld ) {
-	if ( ! data.meta || writtenParts( data ).length < 2 ) {
+	const owners = new Set(
+		writtenParts( data ).map(
+			( part ) =>
+				propertyIdOfMetaKey( part.replace( 'meta.', '' ) ) ?? part
+		)
+	);
+	if ( ! data.meta || owners.size < 2 ) {
 		return data;
 	}
 	return {
@@ -101,6 +109,33 @@ export function withoutOldProperties( data, isOld ) {
 			)
 		),
 	};
+}
+
+/**
+ * Takes the properties that changed out of a save that writes other meta, such
+ * as the icon. They're always saved on their own.
+ *
+ * @param {Object} data    What the save would send.
+ * @param {Object} changes What of it changed.
+ * @return {Array} What to send first, if anything, and the rest.
+ */
+function splitProperties( data, changes ) {
+	const isProperty = ( [ key ] ) => propertyIdOfMetaKey( key ) !== null;
+	const entries = Object.entries( data.meta ?? {} );
+	const changed = Object.entries( changes.meta ?? {} ).filter( isProperty );
+	if ( ! changed.length || entries.every( isProperty ) ) {
+		return [ null, data ];
+	}
+	const properties = Object.fromEntries( changed );
+	return [
+		{ meta: properties },
+		{
+			...data,
+			meta: Object.fromEntries(
+				entries.filter( ( [ key ] ) => ! ( key in properties ) )
+			),
+		},
+	];
 }
 
 /**
@@ -155,32 +190,46 @@ export function registerFileRevisionMiddleware() {
 		if ( ! base?.cortext_seen ) {
 			return next( options );
 		}
+		const send = async ( data ) => {
+			try {
+				const saved = await next(
+					withSeenVersion(
+						{ ...options, data },
+						() => base.cortext_seen
+					)
+				);
+				if ( saved?.cortext_seen && Number( saved.id ) === id ) {
+					noteSaved( id, saved, writtenParts( data ) );
+				}
+				return saved;
+			} catch ( error ) {
+				if ( error?.code === DOCUMENT_CHANGED_ERROR ) {
+					window.dispatchEvent(
+						new CustomEvent( DOCUMENT_CHANGED_EVENT, {
+							detail: { id, meta: data.meta },
+						} )
+					);
+				} else if ( ! ( error?.data?.status < 500 ) ) {
+					noteUnanswered( id, data );
+				}
+				throw error;
+			}
+		};
+		// An autosave goes to History, which keeps the whole document.
+		if ( AUTOSAVE_PATH.test( options.path ?? options.url ) ) {
+			return send( options.data );
+		}
 		const current = withoutOldProperties( options.data, ( part, value ) =>
 			isReplaced( id, part, value )
 		);
-		const data = hasUnanswered( id )
-			? current
-			: onlyChanges( current, base );
-		const parts = writtenParts( data );
-		try {
-			const saved = await next(
-				withSeenVersion( { ...options, data }, () => base.cortext_seen )
-			);
-			if ( saved?.cortext_seen && Number( saved.id ) === id ) {
-				noteSaved( id, saved, parts );
-			}
-			return saved;
-		} catch ( error ) {
-			if ( error?.code === DOCUMENT_CHANGED_ERROR ) {
-				window.dispatchEvent(
-					new CustomEvent( DOCUMENT_CHANGED_EVENT, {
-						detail: { id, meta: data.meta },
-					} )
-				);
-			} else if ( ! ( error?.data?.status < 500 ) ) {
-				noteUnanswered( id, data );
-			}
-			throw error;
+		const changes = onlyChanges( current, base );
+		const [ properties, rest ] = splitProperties(
+			hasUnanswered( id ) ? current : changes,
+			changes
+		);
+		if ( properties ) {
+			await send( properties );
 		}
+		return send( rest );
 	} );
 }

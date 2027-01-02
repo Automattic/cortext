@@ -36,8 +36,9 @@ final class SeenVersion {
 
 	public function register(): void {
 		add_action( 'rest_api_init', array( $this, 'register_rest_field' ) );
-		// After everything else has had its say on what's saved.
-		add_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( self::class, 'check' ), PHP_INT_MAX, 2 );
+		// Before `Document::prepare_meta_updates`, which writes relations and
+		// takes people and files out of the request.
+		add_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( self::class, 'check' ), 9, 2 );
 	}
 
 	public function register_rest_field(): void {
@@ -135,7 +136,7 @@ final class SeenVersion {
 			return true;
 		}
 		foreach ( (array) $request['meta'] as $key => $value ) {
-			if ( $changed( 'meta.' . $key ) && ! self::is_stored( $post->ID, (string) $key, $value ) ) {
+			if ( $changed( 'meta.' . $key ) && ! Document::is_server_meta( (string) $key ) && ! self::is_stored( $post->ID, (string) $key, $value ) ) {
 				return true;
 			}
 		}

@@ -27,6 +27,40 @@ export function toRecordId( dataViewId ) {
 	return Number( tail );
 }
 
+const PROPERTY_META_KEY =
+	/^(?:field|place-coords|place-address|person-guests)-(\d+)$/;
+
+/**
+ * The property a document's meta key belongs to. A place and a person take
+ * several keys, which only make sense together.
+ *
+ * @param {string} key Meta key.
+ * @return {number|null} Its ID, or null for what isn't a property's value.
+ */
+export function propertyIdOfMetaKey( key ) {
+	const match = PROPERTY_META_KEY.exec( key );
+	return match ? Number( match[ 1 ] ) : null;
+}
+
+/**
+ * The entries of `meta` that changed. All of a property's keys come when one
+ * of them did.
+ *
+ * @param {Object}   meta      Meta values.
+ * @param {Function} isChanged Called with the key and the value.
+ * @return {Array[]} Entries.
+ */
+export function changedMetaEntries( meta, isChanged ) {
+	const owner = ( key ) => propertyIdOfMetaKey( key ) ?? key;
+	const entries = Object.entries( meta ?? {} );
+	const changed = new Set(
+		entries
+			.filter( ( entry ) => isChanged( ...entry ) )
+			.map( ( [ key ] ) => owner( key ) )
+	);
+	return entries.filter( ( [ key ] ) => changed.has( owner( key ) ) );
+}
+
 export function toDataViewId( recordId ) {
 	const id = Number( recordId );
 	if ( ! Number.isFinite( id ) || id <= 0 ) {

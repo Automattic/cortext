@@ -1571,6 +1571,22 @@ final class Document {
 	}
 
 	/**
+	 * Whether only the server writes a meta key: a collection's property list,
+	 * the Trash and Archive cascade markers, and rollups and formulas, which are
+	 * computed and exposed in `cortext_hydrated_meta`. In a save they're ignored
+	 * instead of failing it.
+	 *
+	 * @param string $key Meta key.
+	 */
+	public static function is_server_meta( string $key ): bool {
+		if ( in_array( $key, array( 'cortext_fields', TrashCascade::PARENT_MARKER_META, ArchiveCascade::PARENT_MARKER_META ), true ) ) {
+			return true;
+		}
+		$field_id = str_starts_with( $key, 'field-' ) ? (int) substr( $key, 6 ) : 0;
+		return $field_id > 0 && FieldTypeRegistry::is_computed( (string) get_post_meta( $field_id, 'type', true ) );
+	}
+
+	/**
 	 * Validates a `meta` payload arriving via core REST before WP writes any
 	 * of it. For each `field-<id>` that is a relation field, this stashes the
 	 * prepared update (validation result + current values) so the after-insert
@@ -1591,28 +1607,9 @@ final class Document {
 		if ( ! is_array( $meta ) || count( $meta ) === 0 ) {
 			return $prepared_post;
 		}
-		// The server keeps a collection's property list and the Trash and
-		// Archive cascade markers. Core-data sends the whole `meta` object
-		// whenever it saves a meta edit, so the request's copies are dropped.
-		unset(
-			$meta['cortext_fields'],
-			$meta[ TrashCascade::PARENT_MARKER_META ],
-			$meta[ ArchiveCascade::PARENT_MARKER_META ]
-		);
-		// Rollups and formulas are computed and read-only, exposed in
-		// `cortext_hydrated_meta`. Drop any computed `field-<id>` from the
-		// write, so a stray one (stale client, hand-built request) is ignored
-		// instead of failing the whole save.
-		foreach ( $meta as $key => $_value ) {
-			if ( ! is_string( $key ) || ! str_starts_with( $key, 'field-' ) ) {
-				continue;
-			}
-			$field_id   = (int) substr( $key, 6 );
-			$field_type = $field_id > 0 ? (string) get_post_meta( $field_id, 'type', true ) : '';
-			if ( FieldTypeRegistry::is_computed( $field_type ) ) {
-				unset( $meta[ $key ] );
-			}
-		}
+		// Core-data sends the whole `meta` object whenever it saves a meta
+		// edit, so the request's copies are dropped.
+		$meta = array_filter( $meta, static fn( $key ): bool => ! self::is_server_meta( (string) $key ), ARRAY_FILTER_USE_KEY );
 		$request->set_param( 'meta', $meta );
 		if ( count( $meta ) === 0 ) {
 			return $prepared_post;
@@ -1714,6 +1711,11 @@ final class Document {
 		}
 		if ( $cleared_details ) {
 			$request->set_param( 'meta', $meta );
+		}
+
+		// An autosave only goes to History.
+		if ( str_ends_with( $request->get_route(), '/autosaves' ) ) {
+			return $prepared_post;
 		}
 
 		// Every relation is checked before any is written, so a refused one

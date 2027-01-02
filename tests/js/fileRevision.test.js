@@ -134,6 +134,79 @@ describe( 'saving a document that is open', () => {
 		expect( sent[ 2 ].meta ).toEqual( { 'field-1': '' } );
 	} );
 
+	it.each( [
+		[
+			'a person',
+			{ 'field-1': [ 1 ], 'person-guests-1': null },
+			{ 'field-1': [ 1, 2 ], 'person-guests-1': null },
+		],
+		[
+			'a place',
+			{ 'field-1': 'Paris', 'place-coords-1': '48.8,2.3' },
+			{ 'field-1': 'Lyon', 'place-coords-1': '45.7,4.8' },
+		],
+	] )( 'sets %s back to an earlier value', async ( name, first, second ) => {
+		receive( documentWith( { meta: first } ) );
+		answer = ( { meta } ) =>
+			documentWith( { meta: { ...first, ...meta } } );
+		await save( { meta: second } );
+		await save( { meta: first } );
+		expect( sent[ 1 ].meta ).toMatchObject( {
+			'field-1': first[ 'field-1' ],
+		} );
+	} );
+
+	it( "sends all of a place when part of it changes, and none of it when it's old", async () => {
+		const paris = { 'field-1': 'Paris', 'place-coords-1': '48.8,2.3' };
+		const louvre = { ...paris, 'field-1': 'Louvre' };
+		const lyon = { 'field-1': 'Lyon', 'place-coords-1': '45.7,4.8' };
+		receive( documentWith( { meta: paris } ) );
+		answer = ( { meta } ) => documentWith( { meta: { ...lyon, ...meta } } );
+		await save( { meta: louvre } );
+		expect( sent[ 0 ].meta ).toEqual( louvre );
+
+		await save( { meta: lyon } );
+		await save( { meta: { icon: 'star', ...louvre } } );
+		expect( sent[ 2 ].meta ).toEqual( { icon: 'star' } );
+	} );
+
+	it( 'sends a changed property before the icon, and not the icon if that one is refused', async () => {
+		const mixed = {
+			title: 'Mine',
+			meta: { icon: 'star', 'field-1': 'Lyon', 'field-2': '' },
+		};
+		receive(
+			documentWith( {
+				meta: { icon: '', 'field-1': 'Paris', 'field-2': '' },
+			} )
+		);
+		answer = ( { meta } ) => documentWith( { meta } );
+		await save( mixed );
+		expect( sent ).toMatchObject( [
+			{ meta: { 'field-1': 'Lyon' } },
+			{ title: 'Mine', meta: { icon: 'star' } },
+		] );
+		expect( sent[ 1 ].meta ).toEqual( { icon: 'star' } );
+
+		sent.length = 0;
+		answer = () => {
+			throw { code: 'cortext_document_changed', data: { status: 409 } };
+		};
+		await expect(
+			save( { meta: { icon: 'moon', 'field-1': 'Rome' } } )
+		).rejects.toMatchObject( { code: 'cortext_document_changed' } );
+		expect( sent ).toHaveLength( 1 );
+	} );
+
+	it( 'keeps the whole document in an autosave', async () => {
+		await save( { title: 'Title', content: 'New' }, `${ PATH }/autosaves` );
+		expect( sent[ 0 ] ).toMatchObject( {
+			title: 'Title',
+			content: 'New',
+			cortext_seen: { title: 'v Title', content: 'v Old' },
+		} );
+	} );
+
 	it( 'reports a save that was refused', async () => {
 		const listener = jest.fn();
 		window.addEventListener( DOCUMENT_CHANGED_EVENT, listener );

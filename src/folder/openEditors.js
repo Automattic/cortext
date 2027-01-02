@@ -3,6 +3,7 @@ import { useRegistry } from '@wordpress/data';
 import { useEffect } from '@wordpress/element';
 
 import { DOCUMENT_POST_TYPE } from '../collections';
+import { propertyIdOfMetaKey } from '../hooks/fieldIds';
 import isSame from '../utils/isSame';
 
 // The editors on screen, by document id. The last one opened comes first.
@@ -67,7 +68,7 @@ function noteReplaced( key, base, record, parts ) {
 	for ( const part of parts ) {
 		const value = partValue( base, part );
 		if (
-			part.startsWith( 'meta.field-' ) &&
+			propertyIdOfMetaKey( part.replace( 'meta.', '' ) ) &&
 			! isSame( value, partValue( record, part ) )
 		) {
 			const values = replaced.get( key ) ?? {};
