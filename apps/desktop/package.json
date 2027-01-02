@@ -71,6 +71,10 @@
 			{
 				"from": "runtime/mu-plugins/cortext-update-lock.php",
 				"to": "runtime/mu-plugins/cortext-update-lock.php"
+			},
+			{
+				"from": "runtime/mcp",
+				"to": "runtime/mcp"
 			}
 		],
 		"mac": {

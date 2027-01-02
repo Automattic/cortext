@@ -1,6 +1,5 @@
 import apiFetch from '@wordpress/api-fetch';
 import {
-	Button,
 	ExternalLink,
 	Notice,
 	Spinner,
@@ -12,13 +11,14 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
-import { useCopyToClipboard } from '@wordpress/compose';
 import { useDispatch } from '@wordpress/data';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { store as noticesStore } from '@wordpress/notices';
 
 import AiSwitch from './aiTools/AiSwitch';
+import ConnectApp from './aiTools/ConnectApp';
+import CopyButton from './aiTools/CopyButton';
 import Badge from './Badge';
 
 // Same look as the Experiments pane.
@@ -31,17 +31,6 @@ const adminUrl = ( path ) =>
 	`${ window.cortextSettings?.adminUrl ?? '/wp-admin/' }${ path }`;
 
 function CopyField( { label, value, help } ) {
-	const [ copied, setCopied ] = useState( false );
-	const ref = useCopyToClipboard( value, () => setCopied( true ) );
-
-	useEffect( () => {
-		if ( ! copied ) {
-			return undefined;
-		}
-		const timer = setTimeout( () => setCopied( false ), 2000 );
-		return () => clearTimeout( timer );
-	}, [ copied ] );
-
 	return (
 		<div className="cortext-ai-tools-pane__copy">
 			<TextControl
@@ -54,27 +43,16 @@ function CopyField( { label, value, help } ) {
 				__next40pxDefaultSize
 				__nextHasNoMarginBottom
 			/>
-			<Button ref={ ref } variant="secondary" __next40pxDefaultSize>
-				{ copied
-					? __( 'Copied!', 'cortext' )
-					: __( 'Copy', 'cortext' ) }
-			</Button>
+			<CopyButton value={ value } __next40pxDefaultSize>
+				{ __( 'Copy', 'cortext' ) }
+			</CopyButton>
 		</div>
 	);
 }
 
 function Connection( { address, command } ) {
 	if ( command ) {
-		return (
-			<CopyField
-				label={ __( 'Connection command', 'cortext' ) }
-				value={ command }
-				help={ __(
-					'Add it to an AI app on this computer as a local MCP server. It works with Cortext closed too.',
-					'cortext'
-				) }
-			/>
-		);
+		return <ConnectApp command={ command } />;
 	}
 	if ( address ) {
 		return (
@@ -114,6 +92,24 @@ function Connection( { address, command } ) {
 			</ExternalLink>
 		</Notice>
 	);
+}
+
+function helpFor( { enabled, command } ) {
+	if ( ! enabled ) {
+		return __(
+			'No app can read anything with Cortext’s tools until you turn this on.',
+			'cortext'
+		);
+	}
+	return command
+		? __(
+				'Every app you connect can read all of them, even with Cortext closed.',
+				'cortext'
+		  )
+		: __(
+				'On for everyone on this site. Each app can only read what the account it signs in with can read.',
+				'cortext'
+		  );
 }
 
 function Others( { others } ) {
@@ -228,17 +224,7 @@ export default function AiToolsPane( { isActive } ) {
 			{ isReady ? (
 				<AiSwitch
 					enabled={ settings.enabled }
-					help={
-						settings.enabled
-							? __(
-									'On for everyone on this site. Each app can only read what the account it signs in with can read.',
-									'cortext'
-							  )
-							: __(
-									'No app can read anything with Cortext’s tools until you turn this on.',
-									'cortext'
-							  )
-					}
+					help={ helpFor( settings ) }
 					onChange={ turn }
 				/>
 			) : null }
