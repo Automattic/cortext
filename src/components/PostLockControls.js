@@ -26,8 +26,9 @@ export function PostLockFailureNotice( { error, isRetrying, onRetry } ) {
 }
 
 // Shown when the document has a newer version and there are unsaved changes to
-// an older one, so neither is lost without asking.
-export function PostLockConflictNotice( { postLock } ) {
+// an older one, so neither is lost without asking. Templates have no History, so
+// the other version stays as a template of its own.
+export function PostLockConflictNotice( { postLock, isTemplate = false } ) {
 	if ( ! postLock.hasConflict || postLock.error ) {
 		return null;
 	}
@@ -52,17 +53,61 @@ export function PostLockConflictNotice( { postLock } ) {
 				},
 			] }
 		>
-			{ __(
-				"This document was changed somewhere else, and your last changes here aren't saved. If you keep them, you'll find the other version in History.",
-				'cortext'
-			) }
+			{ isTemplate
+				? __(
+						"This template was changed somewhere else, and your last changes here aren't saved. If you keep them, the other version stays as a copy of the template.",
+						'cortext'
+				  )
+				: __(
+						"This document was changed somewhere else, and your last changes here aren't saved. If you keep them, you'll find the other version in History.",
+						'cortext'
+				  ) }
 		</Notice>
 	);
+}
+
+function lockModalTitle( isTakeover, isTemplate ) {
+	if ( isTemplate ) {
+		return isTakeover
+			? __( 'Someone else is editing this template now', 'cortext' )
+			: __( 'This template is already being edited', 'cortext' );
+	}
+	return isTakeover
+		? __( 'Someone else is editing this document now', 'cortext' )
+		: __( 'This document is already being edited', 'cortext' );
+}
+
+function lockModalText( isTakeover, isTemplate ) {
+	if ( isTemplate ) {
+		return isTakeover
+			? /* translators: %s: user display name */
+			  __(
+					'%s is editing this template now. You can keep viewing it, or take over to make changes.',
+					'cortext'
+			  )
+			: /* translators: %s: user display name */
+			  __(
+					'%s is editing this template now. To make changes, take over from them.',
+					'cortext'
+			  );
+	}
+	return isTakeover
+		? /* translators: %s: user display name */
+		  __(
+				'%s is editing this document now. You can keep viewing it, or take over to make changes.',
+				'cortext'
+		  )
+		: /* translators: %s: user display name */
+		  __(
+				'%s is editing this document now. To make changes, take over from them.',
+				'cortext'
+		  );
 }
 
 export function PostLockModal( {
 	isOpen,
 	isTakeover,
+	isTemplate = false,
 	isTakingOver,
 	onTakeOver,
 	user,
@@ -76,14 +121,7 @@ export function PostLockModal( {
 
 	return (
 		<Modal
-			title={
-				isTakeover
-					? __(
-							'Someone else is editing this document now',
-							'cortext'
-					  )
-					: __( 'This document is already being edited', 'cortext' )
-			}
+			title={ lockModalTitle( isTakeover, isTemplate ) }
 			focusOnMount
 			shouldCloseOnClickOutside={ false }
 			shouldCloseOnEsc={ false }
@@ -107,23 +145,10 @@ export function PostLockModal( {
 				) : null }
 				<div>
 					<p>
-						{ isTakeover
-							? sprintf(
-									/* translators: %s: user display name */
-									__(
-										'%s is editing this document now. You can keep viewing it, or take over to make changes.',
-										'cortext'
-									),
-									userName
-							  )
-							: sprintf(
-									/* translators: %s: user display name */
-									__(
-										'%s is editing this document now. To make changes, take over from them.',
-										'cortext'
-									),
-									userName
-							  ) }
+						{ sprintf(
+							lockModalText( isTakeover, isTemplate ),
+							userName
+						) }
 					</p>
 					<p>
 						{ __(

@@ -9,6 +9,10 @@ import isSame from '../utils/isSame';
 // The editors on screen, by document id. The last one opened comes first.
 const editors = new Map();
 
+// The post type of what has been open, by id. Documents and templates share
+// their ids, so an id is enough to tell them apart.
+const postTypes = new Map();
+
 // What unsaved edits started from in documents that aren't open, by id.
 const left = new Map();
 
@@ -36,6 +40,16 @@ export function partValue( data, part ) {
 	return part.startsWith( 'meta.' )
 		? data?.meta?.[ part.slice( 'meta.'.length ) ]
 		: rawValue( data?.[ part ] );
+}
+
+/**
+ * The post type of a document, or of a template, that has been open.
+ *
+ * @param {number} id Its id.
+ * @return {string} Post type.
+ */
+export function getEditedPostType( id ) {
+	return postTypes.get( Number( id ) ) ?? DOCUMENT_POST_TYPE;
 }
 
 /**
@@ -213,7 +227,7 @@ export function getEditedFrom( registry, id ) {
 		left.get( Number( id ) ) ??
 		registry
 			.select( coreStore )
-			.getRawEntityRecord( 'postType', DOCUMENT_POST_TYPE, id )
+			.getRawEntityRecord( 'postType', getEditedPostType( id ), id )
 	);
 }
 
@@ -238,7 +252,7 @@ export function noteUpToDate( registry, id ) {
 	const key = Number( id );
 	const record = registry
 		.select( coreStore )
-		.getRawEntityRecord( 'postType', DOCUMENT_POST_TYPE, key );
+		.getRawEntityRecord( 'postType', getEditedPostType( key ), key );
 	left.delete( key );
 	unanswered.delete( key );
 	replaced.delete( key );
@@ -270,7 +284,7 @@ export function onUpToDate( id, callback ) {
 
 // Keeps `base` up to date as the document is saved.
 function followSaves( registry, id, editor ) {
-	const entity = [ 'postType', DOCUMENT_POST_TYPE, id ];
+	const entity = [ 'postType', getEditedPostType( id ), id ];
 	const core = registry.select( coreStore );
 	const follow = () => {
 		const { base, record: previous } = editor;
@@ -300,13 +314,18 @@ function followSaves( registry, id, editor ) {
  * what's edited there started from.
  *
  * @param {Object} props
- * @param {number} props.postId Document id.
+ * @param {number} props.postId   Document id.
+ * @param {string} props.postType Post type, a document unless it says so.
  */
-export default function OpenEditor( { postId } ) {
+export default function OpenEditor( {
+	postId,
+	postType = DOCUMENT_POST_TYPE,
+} ) {
 	const registry = useRegistry();
 
 	useEffect( () => {
 		const id = Number( postId );
+		postTypes.set( id, postType );
 		const editor = { registry };
 		const stopFollowing = followSaves( registry, id, editor );
 		editors.set( id, [ editor, ...( editors.get( id ) ?? [] ) ] );
@@ -315,11 +334,7 @@ export default function OpenEditor( { postId } ) {
 			if (
 				registry
 					.select( coreStore )
-					.hasEditsForEntityRecord(
-						'postType',
-						DOCUMENT_POST_TYPE,
-						id
-					)
+					.hasEditsForEntityRecord( 'postType', postType, id )
 			) {
 				left.set( id, editor.base );
 			} else {
@@ -334,7 +349,7 @@ export default function OpenEditor( { postId } ) {
 				editors.delete( id );
 			}
 		};
-	}, [ postId, registry ] );
+	}, [ postId, postType, registry ] );
 
 	return null;
 }

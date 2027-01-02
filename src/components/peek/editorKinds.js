@@ -117,7 +117,6 @@ export const DOCUMENT_PEEK_EDITOR_KIND = {
 	editorSettings: {},
 	hasMentions: true,
 	showIdentityActions: true,
-	usesPostLock: true,
 	SaveBridge: DocumentSaveBridge,
 };
 
@@ -127,7 +126,6 @@ export const TEMPLATE_PEEK_EDITOR_KIND = {
 	// A template has no icon or cover of its own.
 	showIdentityActions: false,
 	extraStyles: [ { css: TEMPLATE_REFERENCES_CSS } ],
-	usesPostLock: false,
 	SaveBridge: TemplateSaveBridge,
 	PaneScope: PendingSavesScope,
 };

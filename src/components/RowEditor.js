@@ -35,6 +35,7 @@ import CortextLinkSuggestions from './CortextLinkSuggestions';
 import { CortextMentions } from './mention';
 import { RowMutationContext } from './EditableCell';
 import { getPeekEditorKind } from './peek/editorKinds';
+import { TEMPLATE_POST_TYPE } from '../templates/constants';
 
 const ROW_DETAIL_EDITOR_CSS = `
 	body {
@@ -124,9 +125,9 @@ function DetailPaneContent( {
 	const postLock = usePostLock( {
 		postId: row?.id ?? rowId,
 		postType,
-		enabled:
-			kind.usesPostLock && shouldAcquirePostLock && ! isLifecycleReadOnly,
+		enabled: shouldAcquirePostLock && ! isLifecycleReadOnly,
 	} );
+	const isTemplate = postType === TEMPLATE_POST_TYPE;
 	const isEditorsLocked = useEditorsLocked();
 	const isReadOnly =
 		isLifecycleReadOnly || postLock.isReadOnly || isEditorsLocked;
@@ -181,7 +182,10 @@ function DetailPaneContent( {
 				isRetrying={ postLock.isAcquiring }
 				onRetry={ postLock.retry }
 			/>
-			<PostLockConflictNotice postLock={ postLock } />
+			<PostLockConflictNotice
+				postLock={ postLock }
+				isTemplate={ isTemplate }
+			/>
 			<EditorBody
 				isActive={ isActive && ! isHidden }
 				isLocked={ isReadOnly }
@@ -198,6 +202,7 @@ function DetailPaneContent( {
 			<PostLockModal
 				isOpen={ ! isLifecycleReadOnly && postLock.isLocked }
 				isTakeover={ postLock.isTakeover }
+				isTemplate={ isTemplate }
 				isTakingOver={ postLock.isTakingOver }
 				onTakeOver={ postLock.takeOver }
 				user={ postLock.user }

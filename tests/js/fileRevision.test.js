@@ -280,6 +280,12 @@ it( 'tells the saves of a document from other requests', () => {
 	expect(
 		savedDocumentId( { path: `${ PATH }/autosaves`, method: 'POST' } )
 	).toBe( 7 );
+	expect(
+		savedDocumentId( {
+			path: '/wp/v2/crtxt_templates/9',
+			method: 'PUT',
+		} )
+	).toBe( 9 );
 	expect( savedDocumentId( { path: PATH } ) ).toBeNull();
 	expect( savedDocumentId( { path: PATH, method: 'DELETE' } ) ).toBeNull();
 } );

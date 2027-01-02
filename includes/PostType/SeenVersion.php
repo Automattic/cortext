@@ -39,11 +39,12 @@ final class SeenVersion {
 		// Before `Document::prepare_meta_updates`, which writes relations and
 		// takes people and files out of the request.
 		add_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( self::class, 'check' ), 9, 2 );
+		add_filter( 'rest_pre_insert_' . Template::POST_TYPE, array( self::class, 'check' ), 9, 2 );
 	}
 
 	public function register_rest_field(): void {
 		register_rest_field(
-			Document::POST_TYPE,
+			array( Document::POST_TYPE, Template::POST_TYPE ),
 			self::REST_FIELD,
 			array(
 				'get_callback' => static function ( array $record ): array {

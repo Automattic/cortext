@@ -13,6 +13,7 @@ use Cortext\Documents;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFingerprint;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\Template;
 use Cortext\Rest\PostLocksController;
 use WorDBless\BaseTestCase;
 use WP_REST_Request;
@@ -27,6 +28,7 @@ final class Test_Rest_Post_Locks_Controller extends BaseTestCase {
 
 		( new Document() )->register_post_type();
 		( new DocumentIdentity() )->register();
+		( new Template() )->register_post_type();
 
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		( new PostLocksController() )->register();
@@ -112,6 +114,40 @@ final class Test_Rest_Post_Locks_Controller extends BaseTestCase {
 
 		$this->assertSame( 'Newer text', $post['content']['raw'] );
 		$this->assertArrayNotHasKey( 'post', $this->lock( $post_id, array( 'fingerprint' => $post['cortext_fingerprint'] ) )->get_data() );
+	}
+
+	public function test_locks_a_template_for_one_person_at_a_time(): void {
+		$owner_id = $this->create_user( 'administrator', 'Current Editor' );
+		wp_set_current_user( $owner_id );
+		$template_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Template::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Trip',
+			)
+		);
+		$this->assertFalse( $this->lock( $template_id )->get_data()['postLock']['isLocked'] );
+
+		$held     = get_post_meta( $template_id, '_edit_lock', true );
+		$response = apply_filters(
+			'heartbeat_received',
+			array(),
+			array(
+				PostLocksController::HEARTBEAT_KEY => array(
+					array(
+						'post_id' => (string) $template_id,
+						'lock'    => $held,
+					),
+				),
+			),
+			'toplevel_page_cortext'
+		);
+		$this->assertCount( 1, $response[ PostLocksController::HEARTBEAT_KEY ] );
+
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$data = $this->lock( $template_id )->get_data();
+		$this->assertTrue( $data['postLock']['isLocked'] );
+		$this->assertSame( 'Current Editor', $data['postLock']['user']['name'] );
 	}
 
 	public function test_rejects_non_document_post_type(): void {

@@ -1,10 +1,13 @@
-import { useEntityRecord } from '@wordpress/core-data';
+import { store as coreStore, useEntityRecord } from '@wordpress/core-data';
+import { useRegistry } from '@wordpress/data';
 import { useCallback, useMemo, useRef, useState } from '@wordpress/element';
 
 import { rowDocumentFieldPayload } from '../components/rowDocumentMutations';
+import { DOCUMENT_CHANGED_ERROR } from '../folder/fileRevision';
 import useCollectionFields from '../hooks/useCollectionFields';
 import {
 	TEMPLATE_META_FIELD_VALUES,
+	TEMPLATE_POST_TYPE,
 	saveTemplateFieldValues,
 	templateCollectionId,
 } from './actions';
@@ -42,14 +45,23 @@ export default function useTemplateEditing( template ) {
 	const [ pending, setPending ] = useState( null );
 	const pendingValues =
 		pending?.templateId === templateId ? pending.values : null;
+	// Values whose save was refused, because the template changed somewhere
+	// else, wait as unsaved edits of it.
+	const { editedRecord } = useEntityRecord(
+		'postType',
+		TEMPLATE_POST_TYPE,
+		templateId ?? 0,
+		{ enabled: isRowTemplate }
+	);
 	const savedValues = isRowTemplate
-		? template.meta?.[ TEMPLATE_META_FIELD_VALUES ] ?? EMPTY_VALUES
+		? ( editedRecord?.meta ?? template.meta )?.[
+				TEMPLATE_META_FIELD_VALUES
+		  ] ?? EMPTY_VALUES
 		: EMPTY_VALUES;
 	const fieldValues = pendingValues ?? savedValues;
 	// A save replaces the whole map, so saves run in order and each builds on
 	// the values the one before it left.
-	const fieldValuesRef = useRef( fieldValues );
-	fieldValuesRef.current = fieldValues;
+	const registry = useRegistry();
 	const saveChainRef = useRef( Promise.resolve() );
 
 	// Only properties a template can fill in: system ones, rollups and
@@ -94,45 +106,63 @@ export default function useTemplateEditing( template ) {
 		[ fieldValues, template ]
 	);
 
-	const saveTemplateField = useCallback( ( rowId, fieldId, value ) => {
-		const save = async () => {
-			const previousValues = fieldValuesRef.current;
-			const nextValues = {
-				...previousValues,
-				// People come with their guests, and a place with its
-				// coordinates, each under its own key.
-				...rowDocumentFieldPayload( fieldId, value ).meta,
-			};
-			fieldValuesRef.current = nextValues;
-			setPending( { templateId: rowId, values: nextValues } );
-			// Cleared by its own values, so it clears even when the editor
-			// has moved on to another template meanwhile.
-			const clearPending = () =>
-				setPending( ( current ) =>
-					current?.values === nextValues ? null : current
-				);
-			let saved;
-			try {
-				saved = await saveTemplateFieldValues( rowId, nextValues );
-			} catch ( error ) {
-				// The next save builds on what's stored, not on this value.
-				if ( fieldValuesRef.current === nextValues ) {
-					fieldValuesRef.current = previousValues;
+	const saveTemplateField = useCallback(
+		( rowId, fieldId, value ) => {
+			const save = async () => {
+				const entity = [ 'postType', TEMPLATE_POST_TYPE, rowId ];
+				const core = registry.select( coreStore );
+				const nextValues = {
+					...core.getEditedEntityRecord( ...entity )?.meta?.[
+						TEMPLATE_META_FIELD_VALUES
+					],
+					// People come with their guests, and a place with its
+					// coordinates, each under its own key.
+					...rowDocumentFieldPayload( fieldId, value ).meta,
+				};
+				if (
+					core.getEntityRecordNonTransientEdits( ...entity )?.meta
+				) {
+					// Saving those edits would bring the old value back, so this
+					// one goes with them.
+					registry.dispatch( coreStore ).editEntityRecord(
+						...entity,
+						{
+							meta: {
+								[ TEMPLATE_META_FIELD_VALUES ]: nextValues,
+							},
+						},
+						{ undoIgnore: true }
+					);
+					throw Object.assign(
+						new Error( 'Waits for the unsaved edits.' ),
+						{ code: DOCUMENT_CHANGED_ERROR }
+					);
 				}
-				clearPending();
-				throw error;
-			}
-			clearPending();
-			return {
-				id: rowId,
-				meta: saved.values,
-				cortext_hydrated_meta: saved.hydrated,
+				setPending( { templateId: rowId, values: nextValues } );
+				// Cleared by its own values, so it clears even when the editor
+				// has moved on to another template meanwhile.
+				const clearPending = () =>
+					setPending( ( current ) =>
+						current?.values === nextValues ? null : current
+					);
+				let saved;
+				try {
+					saved = await saveTemplateFieldValues( rowId, nextValues );
+				} finally {
+					clearPending();
+				}
+				return {
+					id: rowId,
+					meta: saved.values,
+					cortext_hydrated_meta: saved.hydrated,
+				};
 			};
-		};
-		const request = saveChainRef.current.then( save, save );
-		saveChainRef.current = request.catch( NOOP );
-		return request;
-	}, [] );
+			const request = saveChainRef.current.then( save, save );
+			saveChainRef.current = request.catch( NOOP );
+			return request;
+		},
+		[ registry ]
+	);
 
 	const mutationContext = useMemo(
 		() => ( {

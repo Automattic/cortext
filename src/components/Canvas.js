@@ -629,9 +629,8 @@ export function CanvasEditor( {
 		postType: post.type ?? postType,
 		// The lock endpoint rejects trashed, archived and frozen posts. Disable
 		// the lock as soon as one of those applies; the restore notices and
-		// the Locked badge handle the read-only state from there. Templates
-		// aren't documents, so the endpoint doesn't take them either.
-		enabled: isActive && ! isLifecycleReadOnly && ! isTemplate,
+		// the Locked badge handle the read-only state from there.
+		enabled: isActive && ! isLifecycleReadOnly,
 	} );
 	const { status, lastSavedAt, flushNow, isDirty, isSaving } = useAutosave( {
 		isPaused: postLock.isReadOnly,
@@ -924,7 +923,10 @@ export function CanvasEditor( {
 							isRetrying={ postLock.isAcquiring }
 							onRetry={ postLock.retry }
 						/>
-						<PostLockConflictNotice postLock={ postLock } />
+						<PostLockConflictNotice
+							postLock={ postLock }
+							isTemplate={ isTemplate }
+						/>
 						<PublishedStyleNotice postId={ post.id } />
 						<VisualCanvas
 							featuredMedia={ post.featured_media }
@@ -967,6 +969,7 @@ export function CanvasEditor( {
 			<PostLockModal
 				isOpen={ ! isLifecycleReadOnly && postLock.isLocked }
 				isTakeover={ postLock.isTakeover }
+				isTemplate={ isTemplate }
 				isTakingOver={ postLock.isTakingOver }
 				onTakeOver={ postLock.takeOver }
 				user={ postLock.user }

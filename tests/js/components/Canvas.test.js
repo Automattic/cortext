@@ -448,7 +448,7 @@ describe( 'CanvasEditor', () => {
 		} );
 	} );
 
-	it( "edits a template with its collection's properties and no lock, publish or Recents", () => {
+	it( "edits a template with its collection's properties and no publish or Recents", () => {
 		const fields = [ { id: 'field-5', label: 'Status' } ];
 		const traits = [ { id: 210, title: 'Tasks', singular_name: 'Task' } ];
 		const fallbackRecord = { id: 318, meta: { 'field-5': 'todo' } };
@@ -482,7 +482,10 @@ describe( 'CanvasEditor', () => {
 			} )
 		);
 		expect( usePostLock ).toHaveBeenLastCalledWith(
-			expect.objectContaining( { enabled: false } )
+			expect.objectContaining( {
+				enabled: true,
+				postType: 'crtxt_template',
+			} )
 		);
 		expect( useAutosave ).toHaveBeenLastCalledWith( {
 			isPaused: false,

@@ -55,9 +55,9 @@ import {
 	formatDisplay,
 } from './EditableCell';
 import { TITLE_FIELD_ID } from './dataViewColumns';
-import { DOCUMENT_POST_TYPE } from '../collections';
 import { DOCUMENT_CHANGED_ERROR } from '../folder/fileRevision';
-import { onUpToDate } from '../folder/openEditors';
+import { getEditedPostType, onUpToDate } from '../folder/openEditors';
+import { TEMPLATE_META_FIELD_VALUES } from '../templates/constants';
 import FieldActionsMenu from './fields/FieldActionsMenu';
 import RollupInvalidHint from './fields/RollupInvalidHint';
 import { FieldTypeIcon } from './fields/fieldTypes';
@@ -107,7 +107,7 @@ import {
 const selectMetaEdits = ( select, rowId ) =>
 	select( coreStore ).getEntityRecordNonTransientEdits(
 		'postType',
-		DOCUMENT_POST_TYPE,
+		getEditedPostType( rowId ),
 		rowId
 	)?.meta;
 
@@ -1872,9 +1872,19 @@ export default function RowProperties( {
 		}
 		const record = registry
 			.select( coreStore )
-			.getRawEntityRecord( 'postType', DOCUMENT_POST_TYPE, rowId );
+			.getRawEntityRecord(
+				'postType',
+				getEditedPostType( rowId ),
+				rowId
+			);
+		// A template has the values of its properties in one.
+		const values =
+			record?.meta?.[ TEMPLATE_META_FIELD_VALUES ] ?? record?.meta;
 		entries.forEach( ( [ fieldId, entry ] ) => {
-			applyCommittedFieldValue( fieldId, entry, record );
+			applyCommittedFieldValue( fieldId, entry, {
+				...record,
+				meta: values,
+			} );
 			clearLocalFieldValue( fieldId );
 		} );
 		setRefusedSaves( {} );
