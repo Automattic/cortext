@@ -48,6 +48,11 @@ jest.mock( '../../../src/documents/readOnlyStore', () => ( {
 	useIsDocumentFrozen: () => false,
 } ) );
 
+jest.mock( '../../../src/hooks/useToolbarOutsideContent', () => ( {
+	__esModule: true,
+	default: () => null,
+} ) );
+
 import Edit from '../../../src/blocks/data-view/edit';
 
 async function createFrom( owner ) {
