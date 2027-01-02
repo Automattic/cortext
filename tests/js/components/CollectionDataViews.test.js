@@ -1,5 +1,5 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
-import { useContext } from '@wordpress/element';
+import { cloneElement, useContext } from '@wordpress/element';
 import { DataViews as mockDataViews } from '@wordpress/dataviews/wp';
 
 jest.mock( '@wordpress/api-fetch', () => ( {
@@ -178,6 +178,7 @@ import { RowMutationContext } from '../../../src/components/EditableCell';
 import { scrollToEndQuickly } from '../../../src/components/dataViewScroll';
 import { whenViewTransitionsSettled } from '../../../src/hooks/viewTransition';
 import useCollectionRows from '../../../src/hooks/useCollectionRows';
+import { rememberAddedField } from '../../../src/hooks/addedFields';
 import { COLLECTION_ROWS_CHANGED_EVENT } from '../../../src/hooks/rowInvalidation';
 import { useFavorites } from '../../../src/hooks/useFavorites';
 import { filterFavoritesByDeletedIds } from '../../../src/documents';
@@ -321,6 +322,46 @@ describe( 'CollectionDataViews loading state', () => {
 			expect.objectContaining( { sort: null } ),
 			{ automatic: true }
 		);
+	} );
+
+	it( 'shows a new property as a change someone made only when it was added from this page', () => {
+		useCollectionRows.mockReturnValue( collectionRowsState() );
+		const withField = ( id ) => ( {
+			...collectionFieldState,
+			fields: [
+				...collectionFieldState.fields,
+				{ ...collectionFieldState.fields[ 0 ], id },
+			],
+		} );
+		rememberAddedField( 'field-901' );
+
+		for ( const [ id, automatic ] of [
+			[ 'field-901', false ],
+			[ 'field-902', true ],
+		] ) {
+			const onChangeView = jest.fn();
+			const table = (
+				<CollectionDataViews
+					collectionId={ 7 }
+					view={ tableView }
+					onChangeView={ onChangeView }
+				/>
+			);
+			useCollectionFieldsContext.mockReturnValue( collectionFieldState );
+			const { rerender, unmount } = render( table );
+			onChangeView.mockClear();
+
+			useCollectionFieldsContext.mockReturnValue( withField( id ) );
+			rerender( cloneElement( table ) );
+
+			expect( onChangeView ).toHaveBeenCalledWith(
+				expect.objectContaining( {
+					fields: expect.arrayContaining( [ id ] ),
+				} ),
+				{ automatic }
+			);
+			unmount();
+		}
 	} );
 
 	it( 'keeps DataViews out of loading mode during row refreshes with visible rows', () => {

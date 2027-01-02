@@ -7,6 +7,7 @@ import { store as noticesStore } from '@wordpress/notices';
 
 import { DOCUMENT_POST_TYPE } from '../collections';
 import { canAddPropertyTo } from '../components/fields/AddPropertyForm';
+import { rememberAddedField } from './addedFields';
 import { notifyCollectionRowsChanged } from './rowInvalidation';
 
 /**
@@ -62,11 +63,14 @@ export default function useSubItemsSwitch( collectionId ) {
 			isSavingRef.current = true;
 			setPending( enabled );
 			try {
-				await apiFetch( {
+				const result = await apiFetch( {
 					path: `/cortext/v1/collections/${ collectionId }/sub-items`,
 					method: 'PUT',
 					data: { enabled },
 				} );
+				if ( result?.sub_items ) {
+					rememberAddedField( result.sub_items.parent_field );
+				}
 				const record = [ 'postType', DOCUMENT_POST_TYPE, collectionId ];
 				invalidateResolution( 'getEntityRecord', record );
 				notifyCollectionRowsChanged( collectionId );

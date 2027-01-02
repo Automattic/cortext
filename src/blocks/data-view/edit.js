@@ -2,6 +2,7 @@ import { __, _x } from '@wordpress/i18n';
 import {
 	BlockControls,
 	InspectorControls,
+	store as blockEditorStore,
 	useBlockProps,
 } from '@wordpress/block-editor';
 import {
@@ -22,7 +23,12 @@ import {
 	TextControl,
 	ToolbarButton,
 } from '@wordpress/components';
-import { AsyncModeProvider, useDispatch, useSelect } from '@wordpress/data';
+import {
+	AsyncModeProvider,
+	useDispatch,
+	useRegistry,
+	useSelect,
+} from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import {
 	useCallback,
@@ -599,6 +605,11 @@ export default function Edit( {
 	const isOwnerViewsLoading = isOwner && ownerViewsLoading;
 	const hasOwnerViewsError = isOwner && Boolean( ownerViewsError );
 
+	const registry = useRegistry();
+	const {
+		__unstableMarkLastChangeAsPersistent,
+		__unstableMarkNextChangeAsNotPersistent,
+	} = useDispatch( blockEditorStore );
 	const setViewConfig = useCallback(
 		( next, options ) => {
 			const normalized = normalizeViewConfig( next );
@@ -609,15 +620,35 @@ export default function Edit( {
 			if ( isOwner ) {
 				return saveOwnerViewConfig( normalized, options );
 			}
-			setAttributes( {
-				default_view: normalized.default_view,
-				default_layouts: normalized.default_layouts,
-				view_list: normalized.view_list,
-				view: undefined,
+			// Opening a document mustn't save it, so what the list changes by
+			// itself waits for the person's first edit. That edit is marked
+			// too: the editor takes two changes in a row to the same
+			// attributes as one, and wouldn't save it.
+			registry.batch( () => {
+				if ( options?.automatic ) {
+					__unstableMarkNextChangeAsNotPersistent();
+				}
+				setAttributes( {
+					default_view: normalized.default_view,
+					default_layouts: normalized.default_layouts,
+					view_list: normalized.view_list,
+					view: undefined,
+				} );
+				if ( ! options?.automatic ) {
+					__unstableMarkLastChangeAsPersistent();
+				}
 			} );
 			return normalized;
 		},
-		[ isOwner, isViewReadOnly, saveOwnerViewConfig, setAttributes ]
+		[
+			__unstableMarkLastChangeAsPersistent,
+			__unstableMarkNextChangeAsNotPersistent,
+			isOwner,
+			isViewReadOnly,
+			registry,
+			saveOwnerViewConfig,
+			setAttributes,
+		]
 	);
 
 	const setAlign = useCallback(

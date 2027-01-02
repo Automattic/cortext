@@ -4,7 +4,8 @@
  * The editor adds the blocks a document lacks (an empty paragraph, the title,
  * the icon, the properties) when it opens. Those only reach the server with
  * the person's first edit, so reading a document leaves its modified date,
- * its last editor and its versions alone.
+ * its last editor and its versions alone. The columns an embedded table adds
+ * or drops by itself wait for that edit too.
  */
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
@@ -107,6 +108,11 @@ test.describe( 'Opening a document', () => {
 			data: { title: 'Owner', type: 'text' },
 		} );
 		created.fieldId = field.id;
+		// A table without documents has no column headers.
+		await createDocument( requestUtils, {
+			title: `Listed ${ SUFFIX }`,
+			cortext_trait: collection,
+		} );
 	} );
 
 	test.afterAll( async ( { requestUtils } ) => {
@@ -116,6 +122,7 @@ test.describe( 'Opening a document', () => {
 		for ( const path of [
 			...paths,
 			`/wp/v2/crtxt_fields/${ created.fieldId }`,
+			`/wp/v2/crtxt_fields/${ created.copyId }`,
 		] ) {
 			await requestUtils
 				.rest( { method: 'DELETE', path, params: { force: true } } )
@@ -212,4 +219,98 @@ test.describe( 'Opening a document', () => {
 			} );
 		}
 	}
+
+	const embed = ( fields ) => {
+		const view = { type: 'table', fields };
+		return `<!-- wp:cortext/data-view ${ JSON.stringify( {
+			collectionId: collection,
+			default_view: view,
+			view_list: [ { title: 'Table', slug: 'table', view } ],
+		} ) } /-->`;
+	};
+
+	const columnHeader = ( page, name ) =>
+		page
+			.frameLocator( 'iframe[name="editor-canvas"]' )
+			.locator( 'thead .cortext-column-header-trigger' )
+			.filter( { hasText: name } );
+
+	// A table adds the columns it lacks and drops those of deleted properties.
+	for ( const [ name, fields ] of [
+		[ 'without properties', () => [] ],
+		[
+			'with a deleted property',
+			() => [ 'title', `field-${ created.fieldId }`, 'field-999999999' ],
+		],
+	] ) {
+		test( `an embedded table ${ name } saves nothing until it is edited`, async ( {
+			admin,
+			page,
+			requestUtils,
+		} ) => {
+			const id = await createDocument( requestUtils, {
+				title: `Embedded ${ SUFFIX }`,
+				content: embed( fields() ),
+			} );
+			const before = await readDocument( requestUtils, id );
+			const saves = watchSaves( page, id );
+
+			await open( admin, id );
+			const header = columnHeader( page, 'Owner' );
+			await expect( header ).toBeVisible( { timeout: 15_000 } );
+			await page.waitForTimeout( AUTOSAVE_WAIT );
+
+			expect( saves ).toEqual( [] );
+			expect( await isChanged( page, id ) ).toBe( false );
+			expect( await readDocument( requestUtils, id ) ).toEqual( before );
+
+			// Each change someone makes is saved, also right after the
+			// table's own.
+			for ( const [ item, direction ] of [
+				[ 'Sort ascending', 'asc' ],
+				[ 'Sort descending', 'desc' ],
+			] ) {
+				await header.press( 'Enter' );
+				await page.getByRole( 'menuitemradio', { name: item } ).click();
+				await expect
+					.poll(
+						async () =>
+							( await readDocument( requestUtils, id ) ).content
+					)
+					.toContain( `"direction":"${ direction }"` );
+			}
+			const { content } = await readDocument( requestUtils, id );
+			expect( content ).not.toContain( 'field-999999999' );
+			expect( content ).toContain( `field-${ created.fieldId }` );
+		} );
+	}
+
+	test( 'a property duplicated from an embedded table keeps its column', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const id = await createDocument( requestUtils, {
+			title: `Duplicated ${ SUFFIX }`,
+			content: embed( [ 'title', `field-${ created.fieldId }` ] ),
+		} );
+		await open( admin, id );
+		await columnHeader( page, 'Owner' ).press( 'Enter', {
+			timeout: 15_000,
+		} );
+		const [ response ] = await Promise.all( [
+			page.waitForResponse( ( res ) =>
+				decodeURIComponent( res.url() ).includes( '/duplicate' )
+			),
+			page.getByRole( 'menuitem', { name: 'Duplicate' } ).click(),
+		] );
+		const copy = await response.json();
+		created.copyId = copy.id;
+
+		await expect
+			.poll(
+				async () => ( await readDocument( requestUtils, id ) ).content
+			)
+			.toContain( `field-${ copy.id }` );
+	} );
 } );
