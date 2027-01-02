@@ -5,7 +5,7 @@ env:
   IMAGE_ID: $IMAGE_ID
 
 steps:
-  - label: ":apple: Build, sign, notarize desktop DMG"
+  - label: ":apple: Build desktop DMG (signed on main and version tags)"
     key: release-desktop
     skip: "$SKIP_DESKTOP"
     agents:
@@ -20,6 +20,7 @@ steps:
       - "apps/desktop/dist/latest-mac.yml"
     notify:
       - github_commit_status:
+          # The `main` ruleset requires this name, for unsigned PR builds too.
           context: Build, Sign & Notarize Desktop
         even-if-skipped: true
 
