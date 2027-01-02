@@ -109,6 +109,12 @@ final class Uploads {
 	public static function url( int $id, string $size = 'full' ): string {
 		$url  = (string) wp_get_attachment_url( $id );
 		$file = wp_get_attachment_metadata( $id )['sizes'][ $size ]['file'] ?? '';
-		return '' === $file ? $url : str_replace( wp_basename( $url ), $file, $url );
+		$url  = '' === $file ? $url : str_replace( wp_basename( $url ), $file, $url );
+		$name = self::upload( $url );
+		if ( '' !== $name ) {
+			// Whoever reads this address back won't need to look for it.
+			self::$found[ $name ] = $id;
+		}
+		return $url;
 	}
 }

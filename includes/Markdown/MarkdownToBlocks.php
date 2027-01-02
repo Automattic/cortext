@@ -40,6 +40,14 @@ final class MarkdownToBlocks {
 	private Environment $environment;
 
 	/**
+	 * Reads Markdown, with links to other files pointed at their documents
+	 * when it's told how to find them.
+	 *
+	 * @param FileLinks|null $file_links Finds what a file links to.
+	 */
+	public function __construct( private ?FileLinks $file_links = null ) {}
+
+	/**
 	 * Block markup for a Markdown body, blocks separated by a blank line.
 	 *
 	 * @param string $markdown Markdown, without front matter.
@@ -71,7 +79,8 @@ final class MarkdownToBlocks {
 	 */
 	private function read( string $markdown ): string {
 		$to_blocks = new HtmlToBlocks( ImageBlock::build( ... ), ImageBlock::build_inline( ... ), GalleryBlock::build( ... ) );
-		return Blocks::normalize( Links::restore_relative( $to_blocks->convert( $this->render( $markdown ) ) ) );
+		$blocks    = Links::restore_relative( $to_blocks->convert( $this->render( $markdown ) ) );
+		return Blocks::normalize( null === $this->file_links ? $blocks : $this->file_links->settle( $blocks ) );
 	}
 
 	/**
@@ -149,6 +158,10 @@ final class MarkdownToBlocks {
 			$comments = new Comments();
 			$environment->addBlockStartParser( $comments, 45 );
 			$environment->addEventListener( DocumentParsedEvent::class, array( $comments, 'read_text' ) );
+			if ( null !== $this->file_links ) {
+				$environment->addInlineParser( $this->file_links, 80 );
+				$environment->addEventListener( DocumentParsedEvent::class, $this->file_links );
+			}
 			$environment->addEventListener( DocumentParsedEvent::class, new SourceStyle() );
 			$environment->addEventListener( DocumentParsedEvent::class, array( Images::class, 'mark' ) );
 			$environment->addEventListener( DocumentParsedEvent::class, new Alerts() );
