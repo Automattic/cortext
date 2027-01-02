@@ -648,6 +648,34 @@ final class FieldValueIndex {
 	}
 
 	/**
+	 * Re-indexes one field on every document that has a value for it. The type
+	 * decides which columns a value fills, so changing it leaves every row of
+	 * the field out of date.
+	 *
+	 * @param int $field_id Field to re-index.
+	 */
+	public function reindex_field( int $field_id ): void {
+		if ( ! $this->can_write() ) {
+			return;
+		}
+
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- One column by meta key; the values change while this runs.
+		$row_ids = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s", Relations::meta_key( $field_id ) ) ) );
+		// A persistent cache is shared with other requests, so it keeps what
+		// it holds.
+		$drop = ! wp_using_ext_object_cache();
+		foreach ( array_chunk( $row_ids, self::PAGE_SIZE ) as $page ) {
+			$this->index_rows_field( $page, $field_id );
+			if ( $drop ) {
+				wp_cache_delete_multiple( $page, 'posts' );
+				wp_cache_delete_multiple( $page, 'post_meta' );
+			}
+		}
+	}
+
+	/**
 	 * One prepared `(...)` tuple for a multi-row INSERT. Null stays SQL NULL,
 	 * as `$wpdb->insert` writes it.
 	 *
