@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Fields\OptionOrder;
 use Cortext\PostType\Document;
 use Cortext\Relations;
+use Cortext\Rest\RowsFilterQuery;
 use Cortext\Rest\RowsSystemFields;
 use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -644,16 +645,21 @@ final class FieldValueReadQuery {
 	private function append_sort( array &$plan, mixed $sort, array $field_schema, int $collection_id, int &$alias_counter, array $post_statuses ): bool {
 		$trait_term_id = Relations::trait_term_id_for_collection( $collection_id );
 
-		if ( ! is_array( $sort ) || empty( $sort['field'] ) || 'manual' === $sort['field'] ) {
+		$sorts = RowsFilterQuery::sort_list( $sort );
+		if ( count( $sorts ) === 0 || 'manual' === $sorts[0]['field'] ) {
 			$plan['orderby'] = $this->manual_orderby( $trait_term_id );
 			return true;
 		}
 
-		$order = $this->field_orderby( $plan, $sort, $field_schema, $collection_id, 'fv_sort_' . ( ++$alias_counter ), $post_statuses );
-		if ( null === $order ) {
-			return false;
+		$terms = array();
+		foreach ( $sorts as $entry ) {
+			$order = $this->field_orderby( $plan, $entry, $field_schema, $collection_id, 'fv_sort_' . ( ++$alias_counter ), $post_statuses );
+			if ( null === $order ) {
+				return false;
+			}
+			$terms[] = $order;
 		}
-		$plan['orderby'] = "{$order}, p.ID ASC";
+		$plan['orderby'] = implode( ', ', $terms ) . ', p.ID ASC';
 		return true;
 	}
 

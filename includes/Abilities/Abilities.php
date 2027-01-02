@@ -218,6 +218,11 @@ final class Abilities {
 									'type' => 'string',
 									'enum' => array( 'asc', 'desc' ),
 								),
+								'then'      => array(
+									'type'        => 'array',
+									'description' => __( 'More sorts, each for the documents the ones before it leave tied.', 'cortext' ),
+									'items'       => array( 'type' => 'object' ),
+								),
 							),
 						),
 						'pagination' => $pagination_input,

@@ -16,7 +16,6 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
-use Cortext\Formula\LiveValues;
 use Cortext\PostType\Document;
 use Cortext\Relations;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -449,21 +448,19 @@ final class RowsManualOrder {
 			return $validation;
 		}
 
-		// A formula calculated for the reader sorts by the values they see.
-		$field_id = is_array( $sort ) ? (int) substr( (string) ( $sort['field'] ?? '' ), strlen( 'field-' ) ) : 0;
-		$live     = LiveValues::is_volatile( $field_id ) ? LiveValues::for_editor( Document::collection_field_ids( $collection_id ) ) : null;
-		if ( null !== $live ) {
-			$row_ids = $this->row_ids_for_sort( $collection_id, null );
-			if ( is_wp_error( $row_ids ) ) {
-				return $row_ids;
+		// Formulas calculated for the reader sort by the values they see.
+		$failed   = null;
+		$live_ids = ( new RowsController() )->row_ids_in_live_order(
+			$collection_id,
+			$sort,
+			function ( ?array $stored ) use ( $collection_id, &$failed ): array {
+				$row_ids = $this->row_ids_for_sort( $collection_id, $stored );
+				$failed  = is_wp_error( $row_ids ) ? $row_ids : null;
+				return null === $failed ? $row_ids : array();
 			}
-			$values = array();
-			foreach ( $row_ids as $row_id ) {
-				$values[ $row_id ] = $live->value( get_post( $row_id ), $field_id );
-			}
-			$desc = 'desc' === ( $sort['direction'] ?? 'asc' );
-			usort( $row_ids, static fn( int $a, int $b ): int => RowsController::compare_live_values( $values[ $a ], $values[ $b ], $desc ) );
-			return $row_ids;
+		);
+		if ( null !== $failed || null !== $live_ids ) {
+			return $failed ?? $live_ids;
 		}
 
 		$wordbless_ids = $this->wordbless_row_ids_for_sort( $trait_term_id, $order_tt_id, $sort, $field_schema );
@@ -476,6 +473,7 @@ final class RowsManualOrder {
 			'post_status'    => array( 'draft', 'private', 'publish', Documents::STATUS_ARCHIVED ),
 			'posts_per_page' => -1,
 			'no_found_rows'  => true,
+			'orderby'        => array( 'ID' => 'ASC' ),
 			'tax_query'      => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
 				array(
 					'taxonomy' => TraitTaxonomy::TAXONOMY,
@@ -484,29 +482,6 @@ final class RowsManualOrder {
 				),
 			),
 		);
-
-		// Manual and default ordering come from term_order, applied by the scope's
-		// manual-order clause. Field/date/title sorts bring their own ORDER BY.
-		if ( is_array( $sort ) && ! empty( $sort['field'] ) ) {
-			$direction = ( $sort['direction'] ?? 'asc' ) === 'desc' ? 'DESC' : 'ASC';
-			if ( 'title' === $sort['field'] ) {
-				$args['orderby'] = 'title';
-				$args['order']   = $direction;
-			} elseif ( 'created_at' === $sort['field'] ) {
-				$args['orderby'] = 'date';
-				$args['order']   = $direction;
-			} elseif ( 'modified_at' === $sort['field'] ) {
-				$args['orderby'] = 'modified';
-				$args['order']   = $direction;
-			} elseif ( 'manual' === $sort['field'] ) {
-				$args['orderby'] = array( 'ID' => 'ASC' );
-			} else {
-				$args['orderby'] = 'none';
-				$args['order']   = $direction;
-			}
-		} else {
-			$args['orderby'] = array( 'ID' => 'ASC' );
-		}
 
 		$scope = new RowsQueryScope( $row_query, $field_schema, '', '', $sort, '', $order_tt_id );
 		$query = $scope->run( $args );
@@ -543,37 +518,33 @@ final class RowsManualOrder {
 			)
 		);
 
-		$field     = is_array( $sort ) ? (string) ( $sort['field'] ?? '' ) : '';
-		$direction = is_array( $sort ) && ( $sort['direction'] ?? 'asc' ) === 'desc' ? -1 : 1;
+		$sorts = RowsFilterQuery::sort_list( $sort );
+		if ( count( $sorts ) === 0 ) {
+			$sorts = array(
+				array(
+					'field'     => 'manual',
+					'direction' => 'asc',
+				),
+			);
+		}
+		$value = static fn( $post, string $field ): string|int|float => match ( true ) {
+			'manual' === $field => TraitTaxonomy::member_order( (int) $post->ID, $order_tt_id ),
+			'created_at' === $field => $post->post_date_gmt,
+			'modified_at' === $field => $post->post_modified_gmt,
+			'title' === $field => mb_strtolower( $post->post_title ),
+			'number' === ( $field_schema[ $field ]['type'] ?? '' ) => (float) get_post_meta( (int) $post->ID, $field, true ),
+			default => mb_strtolower( (string) get_post_meta( (int) $post->ID, $field, true ) ),
+		};
 		usort(
 			$posts,
-			function ( $a, $b ) use ( $field, $direction, $field_schema, $order_tt_id ): int {
-				if ( '' === $field || 'manual' === $field ) {
-					$result = TraitTaxonomy::member_order( (int) $a->ID, $order_tt_id ) <=> TraitTaxonomy::member_order( (int) $b->ID, $order_tt_id );
-					if ( 0 === $result ) {
-						return (int) $a->ID <=> (int) $b->ID;
+			static function ( $a, $b ) use ( $sorts, $value ): int {
+				foreach ( $sorts as $sort ) {
+					$result = $value( $a, $sort['field'] ) <=> $value( $b, $sort['field'] );
+					if ( 0 !== $result ) {
+						return 'desc' === $sort['direction'] ? -$result : $result;
 					}
-					return $result;
-				} elseif ( 'created_at' === $field ) {
-					$result = strcmp( $a->post_date_gmt, $b->post_date_gmt );
-				} elseif ( 'modified_at' === $field ) {
-					$result = strcmp( $a->post_modified_gmt, $b->post_modified_gmt );
-				} elseif ( 'title' === $field ) {
-					$result = strnatcasecmp( $a->post_title, $b->post_title );
-				} elseif ( str_starts_with( $field, 'field-' ) && isset( $field_schema[ $field ] ) ) {
-					$a_value = get_post_meta( (int) $a->ID, $field, true );
-					$b_value = get_post_meta( (int) $b->ID, $field, true );
-					$result  = 'number' === $field_schema[ $field ]['type']
-						? ( (float) $a_value <=> (float) $b_value )
-						: strnatcasecmp( (string) $a_value, (string) $b_value );
-				} else {
-					$result = (int) $a->ID <=> (int) $b->ID;
 				}
-
-				if ( 0 === $result ) {
-					return (int) $a->ID <=> (int) $b->ID;
-				}
-				return $result * $direction;
+				return (int) $a->ID <=> (int) $b->ID;
 			}
 		);
 

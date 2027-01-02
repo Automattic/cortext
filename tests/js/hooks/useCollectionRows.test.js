@@ -329,6 +329,7 @@ describe( 'useCollectionRows', () => {
 			sort: {
 				field: 'field-20',
 				direction: 'desc',
+				then: [ { field: 'title', direction: 'asc' } ],
 			},
 			page: 1,
 			perPage: 25,
@@ -343,6 +344,7 @@ describe( 'useCollectionRows', () => {
 		expect( lastRequestPath() ).toContain( 'search=alpha beta' );
 		expect( lastRequestPath() ).toContain( 'sort[field]=field-20' );
 		expect( lastRequestPath() ).toContain( 'sort[direction]=desc' );
+		expect( lastRequestPath() ).toContain( 'sort[then][0][field]=title' );
 	} );
 
 	it( 'requests calculations in server mode and stores the response totals', async () => {

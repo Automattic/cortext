@@ -193,6 +193,21 @@ final class RowsController {
 									'type' => 'string',
 									'enum' => array( 'asc', 'desc' ),
 								),
+								// More sorts, each for the documents the ones
+								// before it leave tied.
+								'then'      => array(
+									'type'  => 'array',
+									'items' => array(
+										'type'       => 'object',
+										'properties' => array(
+											'field'     => array( 'type' => 'string' ),
+											'direction' => array(
+												'type' => 'string',
+												'enum' => array( 'asc', 'desc' ),
+											),
+										),
+									),
+								),
 							),
 						),
 						// Grouped views order rows by the grouped field before the sort.
@@ -548,13 +563,13 @@ final class RowsController {
 		// postmeta query.
 		$skip_index  = $live_filters || $filter_schema !== $field_schema || ( null !== $live && '' !== $search );
 		$page_ids    = null;
-		$live_orders = null === $live ? array() : $this->live_formula_orders( $request );
+		$live_orders = null === $live ? array() : $this->live_formula_orders( $request->get_param( 'group' ), $request->get_param( 'sort' ) );
 		if ( count( $live_orders ) > 0 ) {
 			$failed       = null;
-			$matching_ids = function ( mixed $sort, mixed $group ) use ( $request, $row_query, $field_schema, $where_sql, $filter_sql, $collection_id, $row_statuses, $search, &$failed ): array {
+			$matching_ids = function ( mixed $sort ) use ( $request, $row_query, $field_schema, $where_sql, $filter_sql, $collection_id, $row_statuses, $search, &$failed ): array {
 				$all = clone $request;
 				$all->set_param( 'sort', $sort );
-				$all->set_param( 'group', $group );
+				$all->set_param( 'group', null );
 				$all->set_param( 'page', 1 );
 				$all->set_param( 'per_page', -1 );
 				$query = $this->run_rows_query_fallback( $all, $row_query, $field_schema, $where_sql, $filter_sql, $collection_id, $row_statuses, $search, 'ids' );
@@ -937,33 +952,11 @@ final class RowsController {
 			$args['post__in'] = $include;
 		}
 
-		$sort = $request->get_param( 'sort' );
-		if ( ! is_array( $sort ) || empty( $sort['field'] ) ) {
-			// Manual position lives in term_order, applied by
-			// RowsFilterQuery::apply_manual_order_clauses. ID order is the
-			// fallback when no collection term scope is available.
-			$args['orderby'] = array( 'ID' => 'ASC' );
-		} else {
-			$direction = ( $sort['direction'] ?? 'asc' ) === 'desc' ? 'DESC' : 'ASC';
-
-			if ( 'title' === $sort['field'] ) {
-				$args['orderby'] = 'title';
-				$args['order']   = $direction;
-			} elseif ( 'manual' === $sort['field'] ) {
-				// Manual position lives in term_order; the clause filter sets the
-				// ORDER BY. Keep ID as the no-scope fallback.
-				$args['orderby'] = array( 'ID' => 'ASC' );
-			} elseif ( 'created_at' === $sort['field'] ) {
-				$args['orderby'] = 'date';
-				$args['order']   = $direction;
-			} elseif ( 'modified_at' === $sort['field'] ) {
-				$args['orderby'] = 'modified';
-				$args['order']   = $direction;
-			} else {
-				$args['orderby'] = 'none';
-				$args['order']   = $direction;
-			}
-		}
+		// RowsFilterQuery sets the ORDER BY of sorts and of the manual order,
+		// which is in term_order. ID order is the fallback for a collection
+		// without a term.
+		$sorts           = RowsFilterQuery::sort_list( $request->get_param( 'sort' ) );
+		$args['orderby'] = count( $sorts ) === 0 || 'manual' === $sorts[0]['field'] ? array( 'ID' => 'ASC' ) : 'none';
 
 		return $args;
 	}
@@ -3000,35 +2993,26 @@ final class RowsController {
 			return false;
 		}
 
-		foreach ( array( 'sort', 'group' ) as $param ) {
-			$order = $request->get_param( $param );
-			if ( is_array( $order ) && $this->field_key_is_volatile_formula( (string) ( $order['field'] ?? '' ) ) ) {
-				return true;
-			}
+		if ( count( $this->live_formula_orders( $request->get_param( 'group' ), $request->get_param( 'sort' ) ) ) > 0 ) {
+			return true;
 		}
 
 		return $this->filters_include_volatile_formula( $request->get_param( 'filters' ) );
 	}
 
 	/**
-	 * The request's group and sort, in that order, when either is a formula
-	 * that changes over time.
+	 * A view's group and sorts, in the order they apply, when any of them is
+	 * a formula that changes over time.
 	 *
-	 * @param WP_REST_Request $request Request.
-	 * @return array<string,array{field:string,desc:bool,live:bool}> Keyed by param.
+	 * @param mixed $group Group, shaped like a sort.
+	 * @param mixed $sort  Sort.
+	 * @return array<int,array{field:string,direction:string,live:bool}>
 	 */
-	private function live_formula_orders( WP_REST_Request $request ): array {
-		$orders = array();
-		foreach ( array( 'group', 'sort' ) as $param ) {
-			$order = $request->get_param( $param );
-			if ( is_array( $order ) && '' !== (string) ( $order['field'] ?? '' ) ) {
-				$orders[ $param ] = array(
-					'field' => (string) $order['field'],
-					'desc'  => 'desc' === ( $order['direction'] ?? 'asc' ),
-					'live'  => $this->field_key_is_volatile_formula( (string) $order['field'] ),
-				);
-			}
-		}
+	private function live_formula_orders( mixed $group, mixed $sort ): array {
+		$orders = array_map(
+			fn( array $order ): array => $order + array( 'live' => $this->field_key_is_volatile_formula( $order['field'] ) ),
+			array_merge( RowsFilterQuery::sort_list( $group ), RowsFilterQuery::sort_list( $sort ) )
+		);
 		return in_array( true, array_column( $orders, 'live' ), true ) ? $orders : array();
 	}
 
@@ -3040,57 +3024,47 @@ final class RowsController {
 	 * @param int        $collection_id Collection post ID.
 	 * @param array      $orders        From live_formula_orders().
 	 * @param LiveValues $live          Request memo.
-	 * @param callable   $matching_ids  fn( sort, group ): int[], in that order.
+	 * @param callable   $matching_ids  fn( sort ): int[], in that order.
 	 * @return int[]
 	 */
 	private function ids_in_live_order( int $collection_id, array $orders, LiveValues $live, callable $matching_ids ): array {
-		$stored = array_map(
-			static fn( string $param ) => isset( $orders[ $param ] ) && ! $orders[ $param ]['live'] ? array(
-				'field'     => $orders[ $param ]['field'],
-				'direction' => $orders[ $param ]['desc'] ? 'desc' : 'asc',
-			) : null,
-			array(
-				'sort'  => 'sort',
-				'group' => 'group',
-			)
-		);
-		$ids    = $matching_ids( $stored['sort'], $stored['group'] );
+		$stored = array_filter( $orders, static fn( array $order ): bool => ! $order['live'] );
+		$ids    = $matching_ids( RowsFilterQuery::sort_from_list( array_values( $stored ) ) );
 
-		// A stored grouping keeps the query's order, so its rows are numbered
-		// by run and only sorted within one.
-		$keys = array();
-		$run  = 0;
-		$prev = null;
+		// A stored sort ahead of a live one keeps the query's order, so its
+		// rows are numbered by run and only sorted within one. The ones after
+		// the last live sort need nothing: they order what's left tied.
+		$last_live = max( array_keys( array_filter( array_column( $orders, 'live' ) ) ) );
+		$orders    = array_slice( $orders, 0, $last_live + 1 );
+		$keys      = array();
+		$runs      = array();
+		$previous  = array();
 		$this->each_row_with_links(
 			$collection_id,
 			$ids,
-			function ( WP_Post $post ) use ( $orders, $live, &$keys, &$run, &$prev ): void {
-				$row = array();
-				foreach ( $orders as $param => $order ) {
+			function ( WP_Post $post ) use ( $orders, $live, &$keys, &$runs, &$previous ): void {
+				$row     = array();
+				$changed = false;
+				foreach ( $orders as $index => $order ) {
 					if ( $order['live'] ) {
 						$row[] = $live->value( $post, $this->field_id_from_key( $order['field'] ) );
-					} elseif ( 'group' === $param ) {
-						$value = $this->stored_order_value( $post, $order['field'] );
-						$run  += null !== $prev && $value !== $prev ? 1 : 0;
-						$prev  = $value;
-						$row[] = $run;
+						continue;
 					}
+					$value              = $this->stored_order_value( $post, $order['field'] );
+					$changed            = $changed || ( array_key_exists( $index, $previous ) && $value !== $previous[ $index ] );
+					$runs[ $index ]     = ( $runs[ $index ] ?? 0 ) + ( $changed ? 1 : 0 );
+					$previous[ $index ] = $value;
+					$row[]              = $runs[ $index ];
 				}
 				$keys[ $post->ID ] = $row;
 			}
 		);
 
-		$directions = array();
-		foreach ( $orders as $param => $order ) {
-			if ( $order['live'] || 'group' === $param ) {
-				$directions[] = $order['live'] && $order['desc'];
-			}
-		}
 		usort(
 			$ids,
-			static function ( int $a, int $b ) use ( $keys, $directions ): int {
-				foreach ( $directions as $i => $desc ) {
-					$compare = self::compare_live_values( $keys[ $a ][ $i ], $keys[ $b ][ $i ], $desc );
+			static function ( int $a, int $b ) use ( $keys, $orders ): int {
+				foreach ( $orders as $index => $order ) {
+					$compare = self::compare_live_values( $keys[ $a ][ $index ], $keys[ $b ][ $index ], $order['live'] && 'desc' === $order['direction'] );
 					if ( 0 !== $compare ) {
 						return $compare;
 					}
@@ -3099,6 +3073,21 @@ final class RowsController {
 			}
 		);
 		return $ids;
+	}
+
+	/**
+	 * Row ids in a sort that reads formulas calculated for the reader, or null
+	 * when the database can order them all by itself.
+	 *
+	 * @param int      $collection_id Collection post ID.
+	 * @param mixed    $sort          Sort.
+	 * @param callable $matching_ids  fn( sort ): int[], in that order.
+	 * @return int[]|null
+	 */
+	public function row_ids_in_live_order( int $collection_id, mixed $sort, callable $matching_ids ): ?array {
+		$orders = $this->live_formula_orders( null, $sort );
+		$live   = count( $orders ) > 0 ? LiveValues::for_editor( Document::collection_field_ids( $collection_id ) ) : null;
+		return null === $live ? null : $this->ids_in_live_order( $collection_id, $orders, $live, $matching_ids );
 	}
 
 	/**
@@ -3177,19 +3166,36 @@ final class RowsController {
 	}
 
 	/**
-	 * The value a stored sort or grouping orders a row by.
+	 * The value a stored sort or grouping orders a row by, the same for rows
+	 * the query leaves tied: names and text count without case.
 	 *
 	 * @param WP_Post $post      Row.
 	 * @param string  $field_key Field key.
 	 */
-	private function stored_order_value( WP_Post $post, string $field_key ): mixed {
-		$column = RowsSystemFields::ORDER_COLUMNS[ $field_key ] ?? null;
-		return match ( true ) {
+	private function stored_order_value( WP_Post $post, string $field_key ): string {
+		$column   = RowsSystemFields::ORDER_COLUMNS[ $field_key ] ?? null;
+		$field_id = $this->field_id_from_key( $field_key );
+		$type     = $field_id > 0 ? (string) get_post_meta( $field_id, 'type', true ) : '';
+		$value    = match ( true ) {
 			null !== $column => $post->{$column},
-			'created_by' === $field_key => (int) $post->post_author,
-			'modified_by' === $field_key => DocumentLastEditor::user_id( $post ),
-			default => get_post_meta( $post->ID, $field_key, false ),
+			'created_by' === $field_key => $this->display_name_for( (int) $post->post_author ),
+			'modified_by' === $field_key => $this->display_name_for( DocumentLastEditor::user_id( $post ) ),
+			'person' === $type => $this->first_person_name( $post->ID, $field_id ),
+			'relation' === $type => (string) get_post( $this->visible_relation_values( $post->ID, $field_id )[0] ?? -1 )?->post_title,
+			default => (string) get_post_meta( $post->ID, $field_key, true ),
 		};
+		return is_numeric( $value ) ? (string) (float) $value : mb_strtolower( $value );
+	}
+
+	/**
+	 * The alphabetically first name in a person property, which it sorts by.
+	 *
+	 * @param int $row_id   Row post ID.
+	 * @param int $field_id Person field post ID.
+	 */
+	private function first_person_name( int $row_id, int $field_id ): string {
+		$names = array_filter( array_map( array( $this, 'display_name_for' ), $this->stored_ids( $row_id, $field_id ) ) );
+		return count( $names ) > 0 ? min( $names ) : '';
 	}
 
 	/**

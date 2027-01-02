@@ -137,6 +137,9 @@ final class Test_Rows_Query extends TestCase {
 				'direction' => $direction,
 			),
 		);
+		$then   = static fn( array $first, array ...$more ): array => array(
+			'sort' => $first['sort'] + array( 'then' => array_column( $more, 'sort' ) ),
+		);
 
 		return array(
 			'no filters, oldest first'         => array( array(), array( 'Alpha', 'Bravo', 'Charlie', 'Delta empty' ) ),
@@ -215,6 +218,23 @@ final class Test_Rows_Query extends TestCase {
 				) + $sort( 'number', 'asc' ),
 				array( 'Charlie', 'Alpha', 'Bravo', 'Delta empty' ),
 			),
+			'a second sort orders the ties'    => array(
+				$then( $sort( 'checkbox', 'desc' ), $sort( 'number', 'asc' ) ),
+				array( 'Charlie', 'Alpha', 'Bravo', 'Delta empty' ),
+			),
+			'three sorts, two of them down'    => array(
+				$then( $sort( 'checkbox', 'asc' ), $sort( 'select', 'desc' ), $sort( 'title', 'desc' ) ),
+				array( 'Bravo', 'Delta empty', 'Alpha', 'Charlie' ),
+			),
+			'a group, then two sorts'          => array(
+				array(
+					'group' => array(
+						'field'     => 'checkbox',
+						'direction' => 'asc',
+					),
+				) + $then( $sort( 'created_by', 'asc' ), $sort( 'title', 'desc' ) ),
+				array( 'Delta empty', 'Bravo', 'Charlie', 'Alpha' ),
+			),
 		);
 	}
 
@@ -250,6 +270,70 @@ final class Test_Rows_Query extends TestCase {
 			'post meta' => array( false ),
 			'index'     => array( true ),
 		);
+	}
+
+	/**
+	 * @dataProvider stores
+	 *
+	 * @param bool $indexed Whether the index answers.
+	 */
+	public function test_several_sorts_hold_from_page_to_page( bool $indexed ): void {
+		$collection_id = self::create_collection( 'Ties' );
+		$expected      = array();
+		foreach ( array( 'doing', 'done' ) as $select ) {
+			foreach ( array( 3, 2, 1 ) as $number ) {
+				foreach ( array( 'A', 'B', 'C' ) as $title ) {
+					$expected[] = "{$title} {$select} {$number}";
+				}
+			}
+		}
+		$rows = $expected;
+		mt_srand( 3 );
+		shuffle( $rows );
+		self::$keys['tied_select'] = self::create_property( $collection_id, 'Status', 'select' );
+		self::$keys['tied_number'] = self::create_property( $collection_id, 'Points', 'number' );
+		foreach ( $rows as $title ) {
+			$parts = explode( ' ', $title );
+			self::create_row(
+				$collection_id,
+				$title,
+				array(
+					'tied_select' => $parts[1],
+					'tied_number' => $parts[2],
+				)
+			);
+		}
+		( new FieldValueIndex() )->rebuild_collections( array( $collection_id ), false );
+		update_option( self::INDEX_OPTION, $indexed ? '1' : '0' );
+
+		$titles = array();
+		foreach ( range( 1, 4 ) as $page ) {
+			$titles = array_merge(
+				$titles,
+				$this->titles(
+					array(
+						'trait'    => $collection_id,
+						'page'     => $page,
+						'per_page' => 5,
+						'sort'     => array(
+							'field'     => 'tied_select',
+							'direction' => 'asc',
+							'then'      => array(
+								array(
+									'field'     => 'tied_number',
+									'direction' => 'desc',
+								),
+								array(
+									'field'     => 'title',
+									'direction' => 'asc',
+								),
+							),
+						),
+					)
+				)
+			);
+		}
+		$this->assertSame( $expected, $titles );
 	}
 
 	public function test_relations_sort_by_the_linked_title(): void {
