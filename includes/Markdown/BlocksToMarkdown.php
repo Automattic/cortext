@@ -4,7 +4,7 @@
  *
  * Each top-level block is written as plain Markdown when it has a plain
  * form: paragraphs, headings, lists and to-do lists, quotes, code,
- * separators and simple tables. The Markdown is then read back with
+ * separators, images and simple tables. The Markdown is then read back with
  * `MarkdownToBlocks`, and only kept when it gives the same block. Any
  * other block, or one whose Markdown doesn't come back the same, is kept
  * whole in a `block` fence. So nothing is lost, and the file reads as
@@ -119,9 +119,31 @@ final class BlocksToMarkdown {
 		$blocks = Blocks::parse( $content );
 		$parts  = array_map( array( $this, 'top_level' ), $blocks );
 		foreach ( preg_grep( Literals::OPENS, $parts ) as $at => $part ) {
-			$parts[ $at ] = $this->apart( $blocks[ $at ], $part, implode( "\n\n", array_slice( $parts, $at + 1 ) ) );
+			$parts[ $at ] = $this->apart( $blocks[ $at ], $part, self::join( array_slice( $blocks, $at + 1 ), array_slice( $parts, $at + 1 ) ) );
 		}
-		return implode( "\n\n", $parts ) . ( array() === $parts ? '' : "\n" );
+		return self::join( $blocks, $parts ) . ( array() === $parts ? '' : "\n" );
+	}
+
+	/**
+	 * Blocks written as Markdown, one after the other. Images that shared a
+	 * paragraph in the file still do, with the comments next to them.
+	 *
+	 * @param array[]  $blocks Parsed blocks.
+	 * @param string[] $parts  Markdown of each.
+	 */
+	private static function join( array $blocks, array $parts ): string {
+		$is_image = static fn( int $at ): bool => 'core/image' === $blocks[ $at ]['blockName'] && preg_match( '/^\[?!\[/', $parts[ $at ] );
+		$is_near  = static fn( int $at ): bool => $is_image( $at ) || '' === Comments::without( $parts[ $at ] );
+		$markdown = '';
+		foreach ( $parts as $at => $part ) {
+			$gap = (string) ( $blocks[ $at ]['attrs'][ SourceStyle::ATTRIBUTE ]['gap'] ?? '' );
+			if ( $at > 0 ) {
+				$is_one    = '' !== $gap && '' === trim( $gap, " \t\n|" ) && ( $is_image( $at - 1 ) || $is_image( $at ) ) && $is_near( $at - 1 ) && $is_near( $at );
+				$markdown .= $is_one ? str_replace( '|', '', $gap ) : "\n\n";
+			}
+			$markdown .= $part;
+		}
+		return $markdown;
 	}
 
 	/**
@@ -267,6 +289,20 @@ final class BlocksToMarkdown {
 
 			case 'core/table':
 				return array() === $attrs ? $this->table( $html ) : null;
+
+			case 'core/image':
+				$image = ImageBlock::describe( $block );
+				if ( null === $image ) {
+					return null;
+				}
+				$markdown = $this->image( $image['image'] );
+				if ( '' !== $image['href'] ) {
+					$markdown = '[' . $markdown . '](' . self::destination( ImageBlock::ITSELF === $image['href'] ? $image['image']['src'] : $image['href'] ) . ')';
+				}
+				return $markdown . ImageBlock::comment( $image['settings'] );
+
+			case 'core/gallery':
+				return $this->gallery( $block );
 		}
 
 		return null;
@@ -350,7 +386,7 @@ final class BlocksToMarkdown {
 			}
 			$parts[] = $part;
 		}
-		return implode( "\n\n", $parts );
+		return self::join( $blocks, $parts );
 	}
 
 	/**
@@ -478,7 +514,7 @@ final class BlocksToMarkdown {
 		if ( HtmlTree::COMMENT === $tag ) {
 			return Comments::markdown( $node['attributes']['text'], (array) ( $this->style['comments'] ?? array() ), $this->is_comment );
 		}
-		if ( array() !== $node['attributes'] && 'a' !== $tag ) {
+		if ( array() !== $node['attributes'] && ! in_array( $tag, array( 'a', 'img' ), true ) ) {
 			return null;
 		}
 
@@ -511,9 +547,64 @@ final class BlocksToMarkdown {
 				}
 				$inner = $this->inline( $node['children'] );
 				return null === $inner ? null : '[' . $inner . '](' . self::destination( HtmlTree::attribute( $node, 'href' ) ) . ')';
+
+			case 'img':
+				$image = ImageBlock::describe_inline( $node );
+				return null === $image ? null : $this->image( $image );
 		}
 
 		return null;
+	}
+
+	/**
+	 * A gallery (see `GalleryBlock`), or null when Markdown can't say all it
+	 * has.
+	 *
+	 * @param array<string,mixed> $block Parsed block.
+	 */
+	private function gallery( array $block ): ?string {
+		$settings = GalleryBlock::settings( $block );
+		$markdown = '';
+		foreach ( null === $settings ? array() : $block['innerBlocks'] as $index => $image ) {
+			$part = $this->block( $image );
+			if ( null === $part ) {
+				return null;
+			}
+			$gap       = (string) ( $image['attrs'][ SourceStyle::ATTRIBUTE ]['gap'] ?? '' );
+			$markdown .= ( 0 === $index ? '' : ( '' !== $gap && '' === trim( $gap, " \t" ) ? $gap : "\n" ) ) . $part;
+		}
+		return null === $settings ? null : $markdown . GalleryBlock::comment( $settings );
+	}
+
+	/**
+	 * An image, as it was typed in the file while it's still the same one.
+	 *
+	 * @param array<string,string> $image Image (see `ImageBlock::describe()`).
+	 */
+	private function image( array $image ): string {
+		$parts = self::image_parts( $image );
+		foreach ( (array) ( $this->style['images'] ?? array() ) as $index => $packed ) {
+			$typed  = Images::unpack( (string) $packed );
+			$blocks = Blocks::parse( $this->reader->convert( $typed ) );
+			$found  = 1 === count( $blocks ) && 'core/image' === $blocks[0]['blockName'] ? ImageBlock::describe( $blocks[0] ) : null;
+			if ( null !== $found && self::image_parts( $found['image'] ) === $parts ) {
+				unset( $this->style['images'][ $index ] );
+				return $typed;
+			}
+		}
+		return Images::markdown( $image );
+	}
+
+	/**
+	 * What tells an image from another. The sizes of one have an address
+	 * each, and are the same image.
+	 *
+	 * @param array<string,string> $image Image.
+	 * @return array<string,string>
+	 */
+	private static function image_parts( array $image ): array {
+		$id = Uploads::of_url( $image['src'] );
+		return $id > 0 ? array( 'src' => '#' . $id ) + $image : $image;
 	}
 
 	/**

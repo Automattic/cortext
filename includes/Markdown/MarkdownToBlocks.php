@@ -70,7 +70,8 @@ final class MarkdownToBlocks {
 	 * @param string $markdown Markdown.
 	 */
 	private function read( string $markdown ): string {
-		return Blocks::normalize( Links::restore_relative( ( new HtmlToBlocks() )->convert( $this->render( $markdown ) ) ) );
+		$to_blocks = new HtmlToBlocks( ImageBlock::build( ... ), ImageBlock::build_inline( ... ), GalleryBlock::build( ... ) );
+		return Blocks::normalize( Links::restore_relative( $to_blocks->convert( $this->render( $markdown ) ) ) );
 	}
 
 	/**
@@ -143,11 +144,13 @@ final class MarkdownToBlocks {
 			$environment->addExtension( new TaskListExtension() );
 			// Ahead of CommonMark's own parsers.
 			$environment->addInlineParser( new Literals(), 85 );
+			$environment->addInlineParser( new Images(), 35 );
 			// Ahead of CommonMark's own for HTML.
 			$comments = new Comments();
 			$environment->addBlockStartParser( $comments, 45 );
 			$environment->addEventListener( DocumentParsedEvent::class, array( $comments, 'read_text' ) );
 			$environment->addEventListener( DocumentParsedEvent::class, new SourceStyle() );
+			$environment->addEventListener( DocumentParsedEvent::class, array( Images::class, 'mark' ) );
 			$environment->addEventListener( DocumentParsedEvent::class, new Alerts() );
 			$environment->addEventListener( DocumentParsedEvent::class, array( Comments::class, 'mark' ) );
 			$this->environment = $environment;
@@ -166,6 +169,6 @@ final class MarkdownToBlocks {
 		$html     = ( new HtmlRenderer( $this->environment ) )->renderDocument( $document )->getContent();
 		// Markdown tables can't go without a header: an empty one is none.
 		$html = (string) preg_replace( '#<thead>\s*<tr>(?:\s*<th[^>]*></th>)+\s*</tr>\s*</thead>\s*(?=<tbody>)#', '', $html );
-		return Links::keep_relative( $html );
+		return Links::keep_relative( Images::settle( $html ) );
 	}
 }

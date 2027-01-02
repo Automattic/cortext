@@ -44,6 +44,9 @@ final class Comments implements BlockStartParserInterface, EnvironmentAwareInter
 	/** Attribute of the `span` a comment is in HTML, with what was typed. */
 	public const TYPED = 'data-md-comment';
 
+	/** What's between a comment or an image and the one before it. */
+	public const GAP = 'data-md-gap';
+
 	/** `[//]: # (text)`, a link's address that no link uses. */
 	private const DEFINITION = '/^\[(?:\/\/|comment)\]:\s+(?:#|<>)\s+(?:\((.*)\)|"(.*)"|\'(.*)\')\s*$/i';
 
@@ -152,7 +155,7 @@ final class Comments implements BlockStartParserInterface, EnvironmentAwareInter
 
 	/**
 	 * Turns the comments of a parsed document into their `span`. Goes after
-	 * the listeners that look at the text.
+	 * the listeners that look for theirs, like an image's settings.
 	 *
 	 * @param DocumentParsedEvent $event Parsed document.
 	 */
@@ -182,7 +185,7 @@ final class Comments implements BlockStartParserInterface, EnvironmentAwareInter
 			$around = $around->parent();
 		}
 		if ( null === $around ) {
-			$node->setLiteral( self::span( $node->getLiteral() ) );
+			$node->setLiteral( self::span( $node->getLiteral(), (string) $node->data->get( 'attributes/' . self::GAP, '' ) ) );
 		}
 	}
 
@@ -191,7 +194,7 @@ final class Comments implements BlockStartParserInterface, EnvironmentAwareInter
 	 *
 	 * @param Node $node Node.
 	 */
-	private static function is_comment( Node $node ): bool {
+	public static function is_comment( Node $node ): bool {
 		return $node instanceof HtmlInline && str_starts_with( $node->getLiteral(), '<!--' );
 	}
 
@@ -199,9 +202,10 @@ final class Comments implements BlockStartParserInterface, EnvironmentAwareInter
 	 * The `span` a comment is in HTML.
 	 *
 	 * @param string $typed What was typed.
+	 * @param string $gap   What's between it and an image before it.
 	 */
-	private static function span( string $typed ): string {
-		return '<span ' . self::TYPED . '="' . rawurlencode( $typed ) . '"></span>';
+	private static function span( string $typed, string $gap = '' ): string {
+		return '<span ' . self::TYPED . '="' . rawurlencode( $typed ) . '"' . ( '' === $gap ? '' : ' ' . self::GAP . '="' . $gap . '"' ) . '></span>';
 	}
 
 	/**

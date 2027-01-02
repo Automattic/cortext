@@ -21,3 +21,5 @@ echo 'code';
 ```
 
 ---
+
+![An image](https://example.com/image.png)
