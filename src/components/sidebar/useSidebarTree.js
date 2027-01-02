@@ -21,6 +21,9 @@ import {
 
 export const ROOT_PARENT_ID = 0;
 export const SIDEBAR_TREE_PER_PAGE = 20;
+// How far down a branch a move or a restore goes to show its document. A
+// branch of thousands would load whole otherwise.
+const REVEAL_MAX_PAGES = 5;
 export const SIDEBAR_TREE_PREFERENCES_PATH =
 	'/cortext/v1/sidebar-tree-preferences';
 
@@ -588,7 +591,7 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 	}, [] );
 
 	const loadBranchUntilContains = useCallback(
-		async ( parentId, childId ) => {
+		async ( parentId, childId, maxPages = Infinity ) => {
 			const key = parentKey( parentId );
 			const targetId = normalizeId( childId );
 			let branch = branchesRef.current.get( key );
@@ -598,7 +601,9 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 				return branch;
 			}
 			branch = await loadBranch( key );
+			let pages = 1;
 			while (
+				pages++ < maxPages &&
 				branch?.hasResolved &&
 				! branch.records.some( ( record ) => record.id === targetId ) &&
 				branchHasMore( branch )
@@ -611,7 +616,7 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 	);
 
 	const revealRecordPath = useCallback(
-		async ( id, { persist = true } = {} ) => {
+		async ( id, { persist = true, maxPages } = {} ) => {
 			let cursor = await fetchRecord( id );
 			if ( ! cursor ) {
 				return;
@@ -635,7 +640,7 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 
 			let parentId = ROOT_PARENT_ID;
 			for ( const record of chain ) {
-				await loadBranchUntilContains( parentId, record.id );
+				await loadBranchUntilContains( parentId, record.id, maxPages );
 				parentId = record.id;
 			}
 
@@ -736,6 +741,12 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 		revealRecordPath,
 	] );
 
+	// In an effect, so the row is in its new place by then.
+	const [ revealed, setRevealed ] = useState( null );
+	useEffect( () => {
+		revealed?.onReveal?.();
+	}, [ revealed ] );
+
 	useEffect( () => {
 		const handleTreeChange = ( event ) => {
 			const parentId = event?.detail?.parentId;
@@ -747,9 +758,15 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 				refreshPromise = refreshLoadedBranches();
 			}
 			if ( revealId > 0 ) {
-				Promise.resolve( refreshPromise ).finally( () => {
-					revealRecordPath( revealId );
-				} );
+				Promise.resolve( refreshPromise )
+					.finally( () =>
+						revealRecordPath( revealId, {
+							maxPages: REVEAL_MAX_PAGES,
+						} )
+					)
+					.finally( () =>
+						setRevealed( { onReveal: event.detail.onReveal } )
+					);
 			}
 		};
 		window.addEventListener( SIDEBAR_TREE_CHANGED_EVENT, handleTreeChange );

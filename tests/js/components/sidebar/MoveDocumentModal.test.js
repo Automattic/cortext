@@ -1,131 +1,265 @@
 /**
- * Tests for `src/components/sidebar/MoveDocumentModal.js`: the places a
- * document can move to, found by name and picked with the keyboard.
+ * Tests for `src/components/sidebar/MoveDocumentModal.js`: the tree of places
+ * a document can move to, gone through and searched with the keyboard.
  */
-import { fireEvent, render, screen } from '@testing-library/react';
+import apiFetch from '@wordpress/api-fetch';
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from '@testing-library/react';
 
-jest.mock( '../../../../src/documents', () => {
-	const ReactLib = require( 'react' );
-	return {
-		__esModule: true,
-		documentTitle: ( record ) => record?.title?.raw ?? '(untitled)',
-		useDocumentRecord: () => ( {
-			listIcon: () => ReactLib.createElement( 'span' ),
-		} ),
-	};
-} );
+const mockMove = jest.fn();
+
+jest.mock( '@wordpress/api-fetch', () => ( {
+	__esModule: true,
+	default: jest.fn(),
+} ) );
+
+jest.mock( '../../../../src/documents', () => ( {
+	__esModule: true,
+	documentTitle: ( record ) =>
+		record?.title?.raw ?? record?.title ?? '(untitled)',
+	listIconForRecord: () => null,
+	useDocumentActions: () => ( { move: mockMove } ),
+} ) );
+
+jest.mock( '../../../../src/components/sidebar/useSidebarDnd', () => ( {
+	__esModule: true,
+	focusDocumentRow: jest.fn(),
+} ) );
 
 import MoveDocumentModal from '../../../../src/components/sidebar/MoveDocumentModal';
 
-function makeRecord( id, parent, title ) {
-	return {
-		id,
-		parent,
-		menu_order: id,
-		type: 'crtxt_document',
-		title: { raw: title },
-	};
-}
+const place = ( id, parent, title, extra = {} ) => ( {
+	id,
+	parent,
+	title,
+	icon: '',
+	cortext_defines_trait: false,
+	has_children: false,
+	can_hold: true,
+	...extra,
+} );
 
-// Projects
-//   Garden
-//     Notes
-// Recipes
-const records = [
-	makeRecord( 1, 0, 'Projects' ),
-	makeRecord( 2, 1, 'Garden' ),
-	makeRecord( 3, 2, 'Notes' ),
-	makeRecord( 4, 0, 'Recipes' ),
-];
+// Cooking
+//   Bread        (moves)
+//   Dinners
+// Garden         (closed)
+//   Tomatoes
+// Recipes        (collection)
+// Someone's      (can't edit)
+const TREE = {
+	path: [ 1 ],
+	branches: [
+		{
+			parent: 0,
+			total: 4,
+			offset: 0,
+			documents: [
+				place( 1, 0, 'Cooking', { has_children: true } ),
+				place( 4, 0, 'Garden', { has_children: true } ),
+				place( 6, 0, 'Recipes', {
+					cortext_defines_trait: true,
+					can_hold: false,
+				} ),
+				place( 7, 0, 'Someone’s', { can_hold: false } ),
+			],
+		},
+		{
+			parent: 1,
+			total: 2,
+			offset: 0,
+			documents: [
+				place( 2, 1, 'Bread', { has_children: true } ),
+				place( 3, 1, 'Dinners' ),
+			],
+		},
+	],
+};
 
-function renderModal( record = records[ 2 ] ) {
-	const onMove = jest.fn();
+const GARDEN = {
+	branches: [
+		{
+			parent: 4,
+			total: 1,
+			offset: 0,
+			documents: [ place( 5, 4, 'Tomatoes' ) ],
+		},
+	],
+};
+
+const FOUND = {
+	matches: [ 5, 8 ],
+	documents: [
+		place( 4, 0, 'Garden' ),
+		place( 5, 4, 'Tomatoes' ),
+		place( 1, 0, 'Cooking' ),
+		place( 2, 1, 'Bread' ),
+		place( 8, 2, 'Tomato bread' ),
+	],
+	has_more: false,
+};
+
+const names = () =>
+	screen
+		.getAllByRole( 'treeitem' )
+		.map(
+			( item ) =>
+				item.querySelector( '.cortext-move-document__title' )
+					.textContent
+		);
+const item = ( name ) =>
+	screen.getAllByRole( 'treeitem' )[ names().indexOf( name ) ];
+const press = ( key ) =>
+	fireEvent.keyDown( screen.getByRole( 'combobox' ), { key } );
+const activeName = () =>
+	names()[
+		screen
+			.getAllByRole( 'treeitem' )
+			.findIndex(
+				( row ) => row.getAttribute( 'aria-selected' ) === 'true'
+			)
+	];
+
+async function open() {
 	const onClose = jest.fn();
 	render(
 		<MoveDocumentModal
-			record={ record }
-			records={ records }
-			onMove={ onMove }
+			record={ { id: 2, title: { raw: 'Bread' } } }
 			onClose={ onClose }
 		/>
 	);
-	return { onMove, onClose };
+	await screen.findByText( 'Cooking' );
+	return { onClose };
 }
 
-const optionNames = () =>
-	screen
-		.getAllByRole( 'option' )
-		.map(
-			( option ) =>
-				option.querySelector( '.cortext-move-document__title' )
-					.textContent
-		);
+beforeEach( () => {
+	mockMove.mockReset().mockResolvedValue( {} );
+	apiFetch.mockReset().mockImplementation( async ( { path } ) => {
+		if ( path.includes( 'search=' ) ) {
+			return FOUND;
+		}
+		return path.includes( 'parent=4' ) ? GARDEN : TREE;
+	} );
+} );
 
 describe( 'MoveDocumentModal', () => {
-	it( 'lists the places the document can go', () => {
-		renderModal();
-
-		expect(
-			screen.getByRole( 'dialog', { name: 'Move “Notes” to…' } )
-		).toBeInTheDocument();
-		expect( optionNames() ).toEqual( [
+	it( 'opens the branch the document is in and marks its parent', async () => {
+		await open();
+		expect( names() ).toEqual( [
 			'Top level',
-			'Projects',
+			'Cooking',
+			'Bread',
+			'Dinners',
+			'Garden',
 			'Recipes',
+			'Someone’s',
 		] );
-	} );
-
-	it( 'finds places by name', () => {
-		renderModal( records[ 3 ] );
-
-		expect( optionNames() ).toEqual( [ 'Projects', 'Garden', 'Notes' ] );
-		fireEvent.change( screen.getByRole( 'combobox' ), {
-			target: { value: 'gar' },
-		} );
-
-		expect( optionNames() ).toEqual( [ 'Garden' ] );
-		expect(
-			screen.getByRole( 'option', { name: /Garden/ } )
-		).toHaveTextContent( 'Projects' );
-	} );
-
-	it( 'moves it to the place picked with the arrow keys and Enter', () => {
-		const { onMove, onClose } = renderModal();
-		const search = screen.getByRole( 'combobox' );
-
-		expect( search ).toHaveFocus();
-		expect( screen.getAllByRole( 'option' )[ 0 ] ).toHaveAttribute(
-			'aria-selected',
-			'true'
+		expect( item( 'Cooking' ) ).toHaveTextContent( 'Now here' );
+		expect( item( 'Cooking' ) ).toHaveAttribute(
+			'aria-current',
+			'location'
 		);
-		fireEvent.keyDown( search, { key: 'ArrowDown' } );
-		fireEvent.keyDown( search, { key: 'ArrowDown' } );
-		expect( search ).toHaveAttribute(
+		expect( item( 'Bread' ) ).not.toHaveAttribute( 'aria-expanded' );
+		expect( screen.getByText( 'Now inside “Cooking”' ) ).toBeVisible();
+	} );
+
+	it( 'only lights up and takes places the document can go, and says why not', async () => {
+		await open();
+		fireEvent.mouseMove( item( 'Garden' ) );
+		expect( activeName() ).toBe( 'Garden' );
+		for ( const [ name, reason ] of [
+			[ 'Bread', 'Moving this' ],
+			[ 'Cooking', 'Now here' ],
+			[ 'Recipes', "Can't hold documents" ],
+			[ 'Someone’s', "You can't edit it" ],
+		] ) {
+			expect( item( name ) ).toHaveAttribute( 'aria-disabled', 'true' );
+			expect( item( name ) ).toHaveTextContent( reason );
+			fireEvent.mouseMove( item( name ) );
+			expect( activeName() ).toBeUndefined();
+			fireEvent.click( item( name ) );
+		}
+		press( 'Enter' );
+		expect( mockMove ).not.toHaveBeenCalled();
+	} );
+
+	it( 'opens and closes branches with the keyboard, and picks with Enter', async () => {
+		const { onClose } = await open();
+		// Nothing is picked yet.
+		press( 'Enter' );
+		expect( mockMove ).not.toHaveBeenCalled();
+		press( 'ArrowDown' );
+		expect( activeName() ).toBe( 'Top level' );
+		// The current parent is heard, not picked; the document is skipped.
+		press( 'ArrowDown' );
+		expect( activeName() ).toBeUndefined();
+		expect( screen.getByRole( 'combobox' ) ).toHaveAttribute(
 			'aria-activedescendant',
-			'cortext-move-document-place-4'
+			item( 'Cooking' ).id
 		);
-		fireEvent.keyDown( search, { key: 'Enter' } );
+		press( 'Enter' );
+		expect( mockMove ).not.toHaveBeenCalled();
+		press( 'ArrowDown' );
+		expect( activeName() ).toBe( 'Dinners' );
+		press( 'ArrowDown' );
+		expect( activeName() ).toBe( 'Garden' );
+		press( 'ArrowRight' );
+		await screen.findByText( 'Tomatoes' );
+		press( 'ArrowRight' );
+		expect( activeName() ).toBe( 'Tomatoes' );
+		press( 'ArrowLeft' );
+		press( 'ArrowLeft' );
+		expect( screen.queryByText( 'Tomatoes' ) ).toBeNull();
 
-		expect( onClose ).toHaveBeenCalled();
-		expect( onMove ).toHaveBeenCalledWith( 4 );
+		press( 'Enter' );
+		await waitFor( () => expect( onClose ).toHaveBeenCalled() );
+		expect( mockMove ).toHaveBeenCalledWith(
+			expect.objectContaining( { id: 2 } ),
+			4,
+			expect.any( Function )
+		);
 	} );
 
-	it( 'moves it to the top level when that place is clicked', () => {
-		const { onMove } = renderModal();
-
-		fireEvent.click( screen.getByRole( 'option', { name: /Top level/ } ) );
-
-		expect( onMove ).toHaveBeenCalledWith( 0 );
-	} );
-
-	it( 'says so when nothing matches', () => {
-		renderModal();
-
+	it( 'shows what it finds under its parents and waits for the results', async () => {
+		await open();
 		fireEvent.change( screen.getByRole( 'combobox' ), {
-			target: { value: 'zzz' },
+			target: { value: 'tom' },
 		} );
+		// The results of what's typed aren't here yet.
+		press( 'Enter' );
+		expect( mockMove ).not.toHaveBeenCalled();
 
-		expect( screen.getByText( 'No documents match.' ) ).toBeInTheDocument();
-		fireEvent.keyDown( screen.getByRole( 'combobox' ), { key: 'Enter' } );
+		await waitFor( () =>
+			expect( names() ).toEqual( [
+				'Garden',
+				'Tomatoes',
+				'Cooking',
+				'Bread',
+				'Tomato bread',
+			] )
+		);
+		expect( activeName() ).toBe( 'Tomatoes' );
+		expect( item( 'Tomato bread' ) ).toHaveTextContent( 'Moves with it' );
+		fireEvent.click( item( 'Tomato bread' ) );
+		expect( mockMove ).not.toHaveBeenCalled();
+		// The parents above what it finds are places too.
+		press( 'ArrowUp' );
+		expect( activeName() ).toBe( 'Garden' );
+		await act( async () => press( 'Enter' ) );
+		expect( mockMove.mock.calls[ 0 ][ 1 ] ).toBe( 4 );
+	} );
+
+	it( 'stays open and says so when the move fails', async () => {
+		mockMove.mockRejectedValue( new Error( 'Nope.' ) );
+		const { onClose } = await open();
+		await act( async () => {
+			fireEvent.click( item( 'Garden' ) );
+		} );
+		expect( screen.getByRole( 'alert' ) ).toHaveTextContent( 'Nope.' );
+		expect( onClose ).not.toHaveBeenCalled();
 	} );
 } );

@@ -297,7 +297,7 @@ describe( 'renameDocument and moveDocument', () => {
 		expect( ctx.touchRecent ).toHaveBeenCalledWith( { id: 9 } );
 	} );
 
-	it( 'moves through the ability, refreshes the lists and says so', async () => {
+	it( 'moves through the ability, and Undo puts it back in its place', async () => {
 		const ctx = makeCtx();
 		const onTreeChanged = jest.fn();
 		window.addEventListener( SIDEBAR_TREE_CHANGED_EVENT, onTreeChanged, {
@@ -306,7 +306,11 @@ describe( 'renameDocument and moveDocument', () => {
 		const record = { id: 9, parent: 4 };
 		mockAbility( { id: 9, parent: 4 }, record );
 
-		const moved = await moveDocument( { id: 9, parent: 0 }, 4, ctx );
+		const moved = await moveDocument(
+			{ id: 9, parent: 0, menu_order: 3 },
+			4,
+			ctx
+		);
 
 		expect( runAbility ).toHaveBeenCalledWith( 'cortext/document-move', {
 			id: 9,
@@ -321,7 +325,19 @@ describe( 'renameDocument and moveDocument', () => {
 		} );
 		expect( ctx.createSuccessNotice ).toHaveBeenCalledWith(
 			'Document moved.',
-			{ id: 'cortext-document-move-success', type: 'snackbar' }
+			{
+				id: 'cortext-document-move-success',
+				type: 'snackbar',
+				actions: [ { label: 'Undo', onClick: expect.any( Function ) } ],
+			}
+		);
+
+		await ctx.createSuccessNotice.mock.calls[ 0 ][ 1 ].actions[ 0 ].onClick();
+		expect( ctx.saveEntityRecord ).toHaveBeenCalledWith(
+			'postType',
+			DOCUMENT_POST_TYPE,
+			{ id: 9, parent: 0, menu_order: 3 },
+			{ throwOnError: true }
 		);
 	} );
 } );

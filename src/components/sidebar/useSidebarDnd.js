@@ -179,12 +179,18 @@ export function treeCollisionDetection( args ) {
 		: closestCenter( args );
 }
 
-function focusDocumentRow( id ) {
-	document
-		.querySelector(
-			`#cortext-sidebar [data-cortext-document-id="${ id }"] > .cortext-sidebar__row-wrapper > .cortext-sidebar__row`
-		)
-		?.focus();
+/**
+ * Gives the focus to a document's row in the tree.
+ *
+ * @param {number} id Document id.
+ * @return {boolean} Whether the row is there.
+ */
+export function focusDocumentRow( id ) {
+	const row = document.querySelector(
+		`#cortext-sidebar [data-cortext-document-id="${ id }"] > .cortext-sidebar__row-wrapper > .cortext-sidebar__row`
+	);
+	row?.focus();
+	return Boolean( row );
 }
 
 /**
@@ -407,35 +413,6 @@ export default function useSidebarDnd( {
 		]
 	);
 
-	/**
-	 * Moves a document to the end of another's children, or of the top level
-	 * (0), and gives the focus to its row once it shows there.
-	 *
-	 * @param {number} activeId Document to move.
-	 * @param {number} parentId New parent, 0 for the top level.
-	 */
-	const moveDocumentInto = useCallback(
-		( activeId, parentId ) => {
-			const move = moveDocument( activeId, {
-				zone: 'inside',
-				targetId: parentId,
-			} );
-			if ( ! move ) {
-				return;
-			}
-			const focus = () =>
-				window.requestAnimationFrame( () =>
-					focusDocumentRow( activeId )
-				);
-			if ( move.shown ) {
-				focus();
-			} else {
-				move.saved.then( focus );
-			}
-		},
-		[ moveDocument ]
-	);
-
 	const handleDragStart = useCallback(
 		( { active, activatorEvent } ) => {
 			finishLanding();
@@ -610,7 +587,6 @@ export default function useSidebarDnd( {
 		draggedDepth,
 		activeDrop,
 		moveDocument,
-		moveDocumentInto,
 		handlers: {
 			handleDragStart,
 			handleDragOver,

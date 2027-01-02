@@ -79,13 +79,17 @@ async function moveWithKeyboard( page, title, search ) {
 	const field = dialog.getByRole( 'combobox' );
 	await expect( field ).toBeFocused();
 	await page.keyboard.type( search );
-	await expect( dialog.getByRole( 'option' ) ).toHaveCount( 1 );
-	await expect( dialog.getByRole( 'option' ) ).toHaveAttribute(
+	await expect( dialog.getByRole( 'tree' ) ).toHaveAttribute(
+		'aria-busy',
+		'false'
+	);
+	await expect( dialog.getByRole( 'treeitem' ) ).toHaveCount( 1 );
+	await expect( dialog.getByRole( 'treeitem' ) ).toHaveAttribute(
 		'aria-selected',
 		'true'
 	);
 	await page.keyboard.press( 'Enter' );
-	await expect( dialog ).toHaveCount( 0 );
+	return dialog;
 }
 
 test.describe( 'Sidebar Move to', () => {
@@ -114,7 +118,8 @@ test.describe( 'Sidebar Move to', () => {
 		page,
 		requestUtils,
 	} ) => {
-		await moveWithKeyboard( page, LOOSE_TITLE, PARENT_TITLE );
+		let dialog = await moveWithKeyboard( page, LOOSE_TITLE, PARENT_TITLE );
+		await expect( dialog ).toHaveCount( 0 );
 
 		// The new parent opens on the moved row, which takes the focus.
 		await expect
@@ -126,7 +131,8 @@ test.describe( 'Sidebar Move to', () => {
 			.toBe( parent.id );
 
 		// And back out to the top level.
-		await moveWithKeyboard( page, LOOSE_TITLE, 'Top level' );
+		dialog = await moveWithKeyboard( page, LOOSE_TITLE, 'Top level' );
+		await expect( dialog ).toHaveCount( 0 );
 		await expect
 			.poll( () => storedParent( requestUtils, loose.id ) )
 			.toBe( 0 );
@@ -134,36 +140,29 @@ test.describe( 'Sidebar Move to', () => {
 		await expect( rowFor( page, loose.id ) ).toBeFocused();
 	} );
 
-	test( 'puts the document back and says so when the move fails', async ( {
+	test( 'stays open and says so when the move fails', async ( {
 		page,
 		requestUtils,
 	} ) => {
-		await page.route(
-			new RegExp( `crtxt_documents(?:/|%2F)${ loose.id }(?:[?&]|$)` ),
-			( route ) =>
-				route.request().method() === 'GET'
-					? route.continue()
-					: route.fulfill( {
-							status: 500,
-							contentType: 'application/json',
-							body: JSON.stringify( {
-								code: 'e2e_failure',
-								message: 'Nope.',
-							} ),
-					  } )
+		await page.route( /document-move/, ( route ) =>
+			route.fulfill( {
+				status: 500,
+				contentType: 'application/json',
+				body: JSON.stringify( {
+					code: 'e2e_failure',
+					message: 'Nope.',
+				} ),
+			} )
 		);
 
-		await moveWithKeyboard( page, LOOSE_TITLE, PARENT_TITLE );
+		const dialog = await moveWithKeyboard(
+			page,
+			LOOSE_TITLE,
+			PARENT_TITLE
+		);
 
-		await expect(
-			page
-				.locator( '.components-snackbar' )
-				.filter( { hasText: "Couldn't move the document" } )
-		).toBeVisible();
-		await expect.poll( () => childTitles( page, parent.id ) ).toEqual( [] );
+		await expect( dialog.getByRole( 'alert' ) ).toHaveText( 'Nope.' );
 		await expect( rowFor( page, loose.id ) ).toBeVisible();
-		await expect
-			.poll( () => storedParent( requestUtils, loose.id ) )
-			.toBe( 0 );
+		expect( await storedParent( requestUtils, loose.id ) ).toBe( 0 );
 	} );
 } );

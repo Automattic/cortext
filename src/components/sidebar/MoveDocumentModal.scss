@@ -1,62 +1,179 @@
 @use "@wordpress/base-styles/variables" as *;
+@use "@wordpress/base-styles/mixins" as *;
+@use "@wordpress/base-styles/breakpoints" as *;
 
-// The places keep one height whatever the search leaves, so the picker
-// doesn't jump as you type.
+// The places keep one height whatever is open or found, so the picker
+// doesn't jump.
 .cortext-move-document {
+	--cortext-move-row-height: #{$grid-unit-40 + 2px};
+
+	@media (pointer: coarse) {
+		--cortext-move-row-height: 44px;
+	}
+
+	&__now {
+		margin: (-$grid-unit-10) 0 $grid-unit-15;
+		color: var(--cortext-text-muted);
+	}
 
 	&__places {
-		height: min(360px, 50vh);
+		display: flex;
+		flex-direction: column;
+		// What fits in the dialog, 70% of the screen at most, under the search.
+		height: clamp(200px, 70vh - 184px, 400px);
 		margin: $grid-unit-10 0 0;
 		padding: 0;
-		overflow-y: auto;
 		list-style: none;
+
+		&[aria-busy="true"] {
+			cursor: progress;
+		}
+	}
+
+	// The top level stays while the tree scrolls under it.
+	&__scroll {
+		flex: 1 1 auto;
+		min-height: 0;
+		margin: 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+
+		&:not(:first-child) {
+			margin-top: $grid-unit-05;
+			padding-top: $grid-unit-05;
+			border-top: 1px solid var(--cortext-chrome-border);
+		}
+
+		> ul {
+			margin: 0;
+			padding: 0;
+			list-style: none;
+		}
 	}
 
 	&__place {
 		display: flex;
+		flex: 0 0 auto;
 		align-items: center;
 		gap: $grid-unit-10;
-		min-height: $grid-unit-40;
+		height: var(--cortext-move-row-height);
 		margin: 0;
-		padding: 0 $grid-unit-10;
+		// Deep branches stop indenting before the titles run out of room.
+		padding-inline: calc(min(var(--cortext-depth), 8) * #{$grid-unit-20}) $grid-unit-10;
 		border-radius: var(--cortext-row-radius, 4px);
 		cursor: pointer;
+
+		&.is-disabled {
+			color: var(--cortext-text-muted);
+			cursor: default;
+		}
 
 		&.is-active {
 			background: var(--cortext-state-hover);
 		}
+
+		// Where the arrow keys are, on a place that can't be picked.
+		&.is-visited {
+			outline: 1px dashed var(--cortext-text-muted);
+			outline-offset: -1px;
+		}
+	}
+
+	&__chevron {
+		flex: 0 0 $grid-unit-30;
+		align-self: stretch;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		margin-inline-end: -$grid-unit-05;
+		color: var(--cortext-text-muted);
+		cursor: pointer;
+
+		&:empty {
+			cursor: inherit;
+		}
+
+		@media (pointer: coarse) {
+			flex-basis: 44px;
+			margin-inline-end: -$grid-unit-10;
+		}
+
+		svg {
+			fill: currentcolor;
+
+			@media not (prefers-reduced-motion) {
+				transition: transform var(--cortext-transition-fast);
+			}
+		}
+
+		&:dir(rtl) svg {
+			transform: rotate(180deg);
+		}
+
+		&.is-expanded svg {
+			transform: rotate(90deg);
+		}
 	}
 
 	&__icon {
-		flex: 0 0 auto;
+		flex: 0 0 20px;
 		display: inline-flex;
+		justify-content: center;
 		color: var(--cortext-text-muted);
-	}
 
-	&__title,
-	&__path {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		svg {
+			fill: currentcolor;
+		}
+
+		// wp-admin takes any hidden span in a tree for an arrow of its own.
+		.cortext-document-icon[aria-hidden] {
+			position: static;
+			font-family: inherit;
+		}
 	}
 
 	&__title {
-		flex: 0 1 auto;
+		flex: 1 1 auto;
 		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+
+		mark {
+			background: none;
+			color: inherit;
+			font-weight: 700;
+		}
 	}
 
-	// The way down to it, so two documents with one name tell apart. It
-	// gives way before the title does.
-	&__path {
-		flex: 0 100 auto;
-		min-width: 0;
+	&__tag {
+		flex: 0 0 auto;
+		padding: 0 6px;
+		border: 1px solid var(--cortext-chrome-border);
+		border-radius: var(--cortext-row-radius, 4px);
 		color: var(--cortext-text-muted);
+		font-size: 12px;
+		line-height: 18px;
+	}
+
+	&__reason {
+		flex: 0 0 auto;
 		font-size: 12px;
 	}
 
-	&__empty {
-		height: min(360px, 50vh);
-		margin: $grid-unit-10 0 0;
+	&__message {
+		margin: $grid-unit-10;
 		color: var(--cortext-text-muted);
+		text-wrap: pretty;
+	}
+
+	&__error {
+		color: var(--cortext-danger);
+		margin: $grid-unit-10 0 0;
+		text-wrap: pretty;
+
+		&:empty {
+			display: none;
+		}
 	}
 }
